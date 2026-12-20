@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380">
+  <rect width="1200" height="380" rx="16" fill="#0d1117"/>
+  <g font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+    <text x="56" y="64" font-size="26" font-weight="600" fill="#e6edf3">Anatomy of a spike</text>
+    <text x="56" y="94" font-size="16" fill="#8b949e">hotspot spikes — every slow frame is kept with what ran inside it</text>
+  </g>
+  <g font-family="ui-monospace,Consolas,monospace" font-size="14">
+    <text x="56" y="150" fill="#8b949e">normal frame</text>
+    <rect x="240" y="134" width="164" height="26" rx="4" fill="#30363d"/>
+    <text x="416" y="152" fill="#8b949e">16.7 ms</text>
+
+    <text x="56" y="210" fill="#e6edf3">15:17:47</text>
+    <rect x="240" y="194" width="164" height="26" rx="4" fill="#30363d"/>
+    <rect x="404" y="194" width="676" height="26" fill="#ff5a4e"/>
+    <rect x="1080" y="194" width="4" height="26" fill="#ffb347"/>
+    <text x="1096" y="212" fill="#e6edf3">85 ms</text>
+    <text x="416" y="242" fill="#ff7b72">80.7 ms  HotspotLab  BusyComponent.Update</text>
+
+    <text x="56" y="296" fill="#e6edf3">15:17:45</text>
+    <rect x="240" y="280" width="164" height="26" rx="4" fill="#30363d"/>
+    <rect x="404" y="280" width="708" height="26" fill="#d2a8ff"/>
+    <rect x="1112" y="280" width="6" height="26" fill="#ffb347"/>
+    <text x="1128" y="298" fill="#e6edf3">90 ms</text>
+    <text x="416" y="328" fill="#d2a8ff">84.9 ms  HotspotLab  postfix on NetworkServer.NetworkLateUpdate</text>
+  </g>
+  <line x1="240" y1="120" x2="240" y2="340" stroke="#484f58" stroke-dasharray="3 5"/>
+  <g font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e">
+    <rect x="56" y="350" width="12" height="12" fill="#30363d"/><text x="76" y="361">baseline</text>
+    <rect x="160" y="350" width="12" height="12" fill="#ff5a4e"/><text x="180" y="361">component</text>
+    <rect x="280" y="350" width="12" height="12" fill="#d2a8ff"/><text x="300" y="361">Harmony patch</text>
+    <rect x="420" y="350" width="12" height="12" fill="#ffb347"/><text x="440" y="361">other plugin code</text>
+  </g>
+</svg>

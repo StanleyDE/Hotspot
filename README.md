@@ -1,5 +1,7 @@
 # Hotspot
 
+![Hotspot](docs/banner.svg)
+
 A LabAPI plugin for SCP: Secret Laboratory 15.0 that tells you what is slowing your server down. It times every event handler and coroutine, says which plugin each one belongs to, and keeps the slowest frames with a list of what ran in them. On request it also times Harmony patches, plugin components and network traffic, and records a timeline you can open in Perfetto.
 
 It's meant for server owners who want to know which plugin to blame for a laggy round, and for plugin developers who want to see what their code costs on a real server.
@@ -7,6 +9,8 @@ It's meant for server owners who want to know which plugin to blame for a laggy 
 ## What you get
 
 All output below is real. It comes from a test server running Hotspot next to `HotspotLab`, a plugin in this repo that wastes time on purpose (see [Checking the numbers](#checking-the-numbers)).
+
+![hotspot in the Remote Admin console](docs/terminal.svg)
 
 `hotspot` starts with one line for admins, then the numbers, then the three heaviest single things for developers:
 
@@ -29,6 +33,8 @@ Main thread time per second, by plugin:
 
 `ms/s` is how many milliseconds of main thread time something takes per second. At 60 ticks a second the server has 1000 ms/s, so 33 ms/s is about 3% of it. The numbers that players feel are the spikes, not the averages.
 
+![Main thread time per call](docs/per-plugin.svg)
+
 ```
 > hotspot top 4 HotspotLab
    ms/s    avg us   max ms     calls    KB/s  plugin / what
@@ -39,6 +45,8 @@ Main thread time per second, by plugin:
 ```
 
 `KB/s` is how much the managed heap grew while that code ran. It is what drives garbage collection, and garbage collection is what causes most of the spikes nobody can explain.
+
+![Two spikes and what ran in them](docs/spike.svg)
 
 ```
 > hotspot spikes 2
@@ -81,6 +89,8 @@ Everything works from the Remote Admin console and the server console. Staff nee
 | `hotspot reset` | Start measuring from zero. Do this right before you test something |
 
 ## How it measures
+
+![How Hotspot measures](docs/how-it-works.svg)
 
 - **Events.** Every handler on a LabAPI event is wrapped in a timer, including the ones that subscribed before Hotspot loaded. Unsubscribing still works as before. If a handler throws, LabAPI's error line is written as usual and names the plugin that threw; the stack trace gets one extra line from Hotspot's wrapper.
 - **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC. Coroutines wrapped in `CancelWith` or `PauseWith` are charged to the plugin that wrote the coroutine.

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#484f58"/></marker>
+  </defs>
+  <rect width="1200" height="440" rx="16" fill="#0d1117"/>
+  <g font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+    <text x="56" y="64" font-size="26" font-weight="600" fill="#e6edf3">How it measures</text>
+    <text x="56" y="94" font-size="16" fill="#8b949e">Every call gets a stopwatch and an owner. Nothing in your plugins has to change.</text>
+  </g>
+  <g font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15">
+    <g fill="#161b22" stroke="#30363d">
+      <rect x="56" y="130" width="260" height="52" rx="8"/>
+      <rect x="56" y="196" width="260" height="52" rx="8"/>
+      <rect x="56" y="262" width="260" height="52" rx="8"/>
+      <rect x="56" y="328" width="260" height="52" rx="8"/>
+    </g>
+    <text x="76" y="161" fill="#e6edf3">LabAPI event handlers</text>
+    <text x="76" y="227" fill="#e6edf3">MEC coroutines, CallDelayed</text>
+    <text x="76" y="293" fill="#e6edf3">Harmony patches <tspan fill="#8b949e">(deep)</tspan></text>
+    <text x="76" y="359" fill="#e6edf3">Plugin Update methods <tspan fill="#8b949e">(deep)</tspan></text>
+
+    <g stroke="#484f58" stroke-width="2" fill="none" marker-end="url(#a)">
+      <path d="M316 156C380 156 380 255 444 255"/>
+      <path d="M316 222C380 222 380 255 444 255"/>
+      <path d="M316 288C380 288 380 255 444 255"/>
+      <path d="M316 354C380 354 380 255 444 255"/>
+      <path d="M716 255H780"/>
+    </g>
+
+    <rect x="446" y="170" width="270" height="170" rx="12" fill="#1f1418" stroke="#ff5a4e"/>
+    <text x="581" y="210" text-anchor="middle" font-size="18" font-weight="600" fill="#ff7b72">Timing wrapper</text>
+    <g font-family="ui-monospace,Consolas,monospace" font-size="14" fill="#c9d1d9">
+      <text x="472" y="244">⏱  ticks before / after</text>
+      <text x="472" y="270">▦  heap before / after</text>
+      <text x="472" y="296">⌂  owning plugin</text>
+      <text x="472" y="322">⚠  main thread?</text>
+    </g>
+
+    <rect x="782" y="150" width="362" height="210" rx="12" fill="#161b22" stroke="#30363d"/>
+    <g font-family="ui-monospace,Consolas,monospace" font-size="14">
+      <text x="806" y="186" fill="#ffb347">hotspot</text><text x="930" y="186" fill="#8b949e">ms/s per plugin</text>
+      <text x="806" y="216" fill="#ffb347">top</text><text x="930" y="216" fill="#8b949e">costliest calls</text>
+      <text x="806" y="246" fill="#ffb347">spikes</text><text x="930" y="246" fill="#8b949e">slow frames, by cause</text>
+      <text x="806" y="276" fill="#ffb347">network</text><text x="930" y="276" fill="#8b949e">KB/s per message</text>
+      <text x="806" y="306" fill="#ffb347">trace</text><text x="930" y="306" fill="#8b949e">Perfetto timeline</text>
+      <text x="806" y="336" fill="#ffb347">report</text><text x="930" y="336" fill="#8b949e">all of it, as a file</text>
+    </g>
+  </g>
+</svg>
