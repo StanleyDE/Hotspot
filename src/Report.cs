@@ -24,7 +24,8 @@ namespace Hotspot
             sb.AppendLine($"Frame time avg {avg:0.00} ms, p95 {Frames.RecentPercentile(0.95):0.00} ms, p99 {Frames.RecentPercentile(0.99):0.00} ms, worst ever {Frames.WorstMs:0} ms");
             sb.AppendLine($"Spikes over the threshold: {Frames.Slow}");
             sb.AppendLine($"Managed memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB, {GC.CollectionCount(0)} garbage collections since start");
-            sb.AppendLine($"Watching {EventProbe.HandlerCount} event handlers");
+            sb.AppendLine($"Heap grows by about {Frames.AllocatedBytes / Profiler.Seconds / 1024:0} KB/s, {GcPerMinute():0.#} collections per minute");
+            sb.AppendLine($"Watching {EventProbe.HandlerCount} event handlers{(MethodProbe.Count > 0 ? $" and {MethodProbe.Count} methods" : string.Empty)}");
 
             List<KeyValuePair<string, double>> owners = Profiler.ByOwner();
             if (owners.Count > 0)
@@ -50,11 +51,11 @@ namespace Hotspot
 
             StringBuilder sb = new StringBuilder();
             sb.AppendLine($"Most expensive over {Duration(Profiler.Seconds)}:");
-            sb.AppendLine("   ms/s    avg ms   max ms     calls  plugin / what");
+            sb.AppendLine("   ms/s    avg us   max ms     calls    KB/s  plugin / what");
             foreach (Probe p in list)
             {
-                double avg = p.Calls > 0 ? p.TotalMs / p.Calls : 0;
-                sb.Append($"{p.TotalMs / Profiler.Seconds,7:0.00} {avg,9:0.000} {p.MaxMs,8:0.0} {p.Calls,9}  {p.Owner}  {p.What}");
+                double avg = p.Calls > 0 ? p.TotalMs * 1000 / p.Calls : 0;
+                sb.Append($"{p.TotalMs / Profiler.Seconds,7:0.00} {avg,9:0.0} {p.MaxMs,8:0.0} {p.Calls,9} {p.HeapBytes / Profiler.Seconds / 1024,7:0}  {p.Owner}  {p.What}");
                 if (p.Errors > 0)
                     sb.Append($"  [{p.Errors} errors]");
                 if (p.OffThreadCalls > 0)
@@ -65,6 +66,12 @@ namespace Hotspot
             return sb.ToString().TrimEnd();
         }
 
+        private static int _gcAtReset;
+
+        public static void MarkReset() => _gcAtReset = GC.CollectionCount(0);
+
+        private static double GcPerMinute() => (GC.CollectionCount(0) - _gcAtReset) / Profiler.Seconds * 60;
+
         public static string SpikeList(int count)
         {
             if (Spikes.Count == 0)
@@ -73,11 +80,12 @@ namespace Hotspot
             StringBuilder sb = new StringBuilder();
             foreach (Spike spike in Spikes.Newest.Take(count))
             {
-                double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs);
-                sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}");
+                // A normal frame already takes the whole budget, mostly waiting for the next tick.
+                double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+                sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
                 foreach (string line in spike.Top)
                     sb.AppendLine("    " + line);
-                sb.AppendLine($"    {unmeasured:0.0} ms outside events and coroutines (game, physics, network, patches, Unity components)");
+                sb.AppendLine($"    {unmeasured:0.0} ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)");
             }
 
             return sb.ToString().TrimEnd();

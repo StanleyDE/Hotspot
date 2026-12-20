@@ -14,8 +14,10 @@ namespace Hotspot
         public DateTime At;
         public double FrameMs;
         public double MeasuredMs;
+        public double BudgetMs;
         public int Players;
         public bool Gc;
+        public long AllocatedBytes;
         public List<string> Top = new List<string>();
     }
 
@@ -32,6 +34,7 @@ namespace Hotspot
         public static double TotalMs;
         public static double WorstMs;
         public static long Slow;
+        public static long AllocatedBytes;
 
         public static void Add(float ms, bool slow)
         {
@@ -56,6 +59,7 @@ namespace Hotspot
             TotalMs = 0;
             WorstMs = 0;
             Slow = 0;
+            AllocatedBytes = 0;
         }
 
         public static int Filled => _filled;
@@ -109,6 +113,7 @@ namespace Hotspot
 
         private long _last;
         private int _gcCount;
+        private long _alloc;
         private float _nextLog;
 
         private void Start()
@@ -120,8 +125,22 @@ namespace Hotspot
         private void Update()
         {
             long now = Stopwatch.GetTimestamp();
+            long frameStart = _last;
             double ms = (now - _last) * Probe.TicksToMs;
             _last = now;
+
+            long allocated;
+            if (Alloc.Works)
+            {
+                long alloc = Alloc.Now;
+                allocated = alloc - _alloc;
+                _alloc = alloc;
+            }
+            else
+            {
+                allocated = Alloc.HeapGrowth();
+            }
+            Frames.AllocatedBytes += allocated;
 
             int gc = GC.CollectionCount(0);
             bool gcRan = gc != _gcCount;
@@ -131,7 +150,7 @@ namespace Hotspot
             Frames.Add((float)ms, slow);
 
             if (slow)
-                Record(ms, gcRan);
+                Record(ms, gcRan, allocated);
 
             foreach (Probe probe in Profiler.Touched)
             {
@@ -140,16 +159,21 @@ namespace Hotspot
             }
 
             Profiler.Touched.Clear();
+
+            if (Trace.Frame(frameStart, now - frameStart) && HotspotPlugin.Instance != null)
+                Logger.Info("Trace written to " + Trace.Write(HotspotPlugin.Instance.ReportFolder) + ". Open it in ui.perfetto.dev or speedscope.app.");
         }
 
-        private void Record(double ms, bool gcRan)
+        private void Record(double ms, bool gcRan, long allocated)
         {
             Spike spike = new Spike
             {
                 At = DateTime.Now,
                 FrameMs = ms,
                 Gc = gcRan,
+                AllocatedBytes = allocated,
                 Players = Player.Count,
+                BudgetMs = Application.targetFrameRate > 0 ? 1000.0 / Application.targetFrameRate : 0,
             };
 
             foreach (Probe probe in Profiler.Touched.OrderByDescending(p => p.FrameTicks))
