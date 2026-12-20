@@ -701,6 +701,11 @@ namespace Hotspot.Tests
             Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40), Spike(100, 5) }, 0), Report.DeepTip) == 1, "one unseen spike among others is enough");
             Check(Report.FormatSpikes(new List<Report.SpikeSnapshot>(), 0) == "No spikes yet.", "no tip without spikes");
 
+            Report.SpikeSnapshot collected = Spike(100, 10);
+            collected.Gc = true;
+            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { collected }, 0).Contains("hotspot deep on"), "no tip when a garbage collection ran in the spike");
+            Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { collected, Spike(100, 10) }, 0), Report.DeepTip) == 1, "but a spike without one still counts");
+
             Report.Snapshot snapshot = new Report.Snapshot { At = new DateTime(2026, 12, 20, 12, 0, 0), Seconds = 10, Spikes = unseen };
             Check(Count(Report.Format(snapshot, new string[0]), Report.DeepTip) == 1, "report file has the tip under its spikes");
             snapshot.TimedMethods = 5;

@@ -455,7 +455,8 @@ namespace Hotspot
             foreach (SpikeSnapshot spike in spikes)
             {
                 double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
-                if (spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
+                // A GC pause is unseen time too, but deep timing wouldn't explain it.
+                if (!spike.Gc && spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
                     mostlyUnseen = true;
 
                 sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
