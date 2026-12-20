@@ -42,6 +42,8 @@ namespace Hotspot.Tests
             Run("Watchdog stays quiet while paused", WatchdogPaused);
             Run("top reads mode, count and plugin in any order", TopArguments);
             Run("top sorts by ms/s, max, alloc and calls", TopSortModes);
+            Run("Spikes suggest deep timing once when most of a frame went unseen", DeepTipOnSpikes);
+            Run("deep on turns on patches and components, deep off stops both", DeepArguments);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
@@ -662,6 +664,49 @@ namespace Hotspot.Tests
             Check(Report.FormatTop(probes, 10, 5, TopOrder.Alloc).StartsWith("Most expensive over 10 s, by KB/s:"), "header alloc");
             Check(Report.FormatTop(probes, 10, 5, TopOrder.Calls).StartsWith("Most expensive over 10 s, by calls:"), "header calls");
             Check(Report.FormatTop(probes, 10, 5, TopOrder.Max, "Nobody") == "Nothing measured for 'Nobody' yet.", "empty filter result");
+        }
+
+        private static Report.SpikeSnapshot Spike(double frameMs, double measuredMs)
+        {
+            return new Report.SpikeSnapshot { At = new DateTime(2026, 12, 20, 12, 0, 0), FrameMs = frameMs, MeasuredMs = measuredMs, BudgetMs = 20 };
+        }
+
+        private static int Count(string text, string part) => text.Split(new[] { part }, StringSplitOptions.None).Length - 1;
+
+        private static void DeepTipOnSpikes()
+        {
+            // 100 ms frame, 10 ms timed, 20 ms normal: 70 ms unseen, more than half.
+            List<Report.SpikeSnapshot> unseen = new List<Report.SpikeSnapshot> { Spike(100, 10), Spike(120, 5) };
+            string text = Report.FormatSpikes(unseen, 0);
+            Check(Count(text, Report.DeepTip) == 1, "tip once for two spikes:\n" + text);
+            Check(text.TrimEnd().EndsWith(Report.DeepTip), "tip comes after the spikes");
+
+            Check(!Report.FormatSpikes(unseen, 3).Contains("hotspot deep on"), "no tip while deep timing is on");
+
+            // 100 ms frame, 40 ms timed: 40 ms unseen, under half.
+            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40) }, 0).Contains("hotspot deep on"), "no tip when most of the frame was timed");
+
+            // Exactly half is not more than half.
+            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 30) }, 0).Contains("hotspot deep on"), "no tip at exactly half");
+
+            Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40), Spike(100, 5) }, 0), Report.DeepTip) == 1, "one unseen spike among others is enough");
+            Check(Report.FormatSpikes(new List<Report.SpikeSnapshot>(), 0) == "No spikes yet.", "no tip without spikes");
+
+            Report.Snapshot snapshot = new Report.Snapshot { At = new DateTime(2026, 12, 20, 12, 0, 0), Seconds = 10, Spikes = unseen };
+            Check(Count(Report.Format(snapshot, new string[0]), Report.DeepTip) == 1, "report file has the tip under its spikes");
+            snapshot.TimedMethods = 5;
+            Check(Count(Report.Format(snapshot, new string[0]), Report.DeepTip) == 0, "and not with deep timing on");
+        }
+
+        private static void DeepArguments()
+        {
+            Check(CommandArgs.ParseDeep("on") == (DeepParts.Patches | DeepParts.Components), "on is both");
+            Check(CommandArgs.ParseDeep("ON") == (DeepParts.Patches | DeepParts.Components), "any case");
+            Check(CommandArgs.ParseDeep("patches") == DeepParts.Patches, "patches alone");
+            Check(CommandArgs.ParseDeep("components") == DeepParts.Components, "components alone");
+            Check(CommandArgs.ParseDeep("off") == DeepParts.Off, "off");
+            Check(CommandArgs.ParseDeep("") == DeepParts.None && CommandArgs.ParseDeep(null) == DeepParts.None && CommandArgs.ParseDeep("all") == DeepParts.None, "anything else shows help");
+            Check(Report.DeepTip.Contains("'hotspot deep on'"), "the tip names the real command");
         }
 
         // The "what" column of each row, in order.

@@ -161,7 +161,7 @@ namespace Hotspot
 
         private static double GcPerMinute() => (GC.CollectionCount(0) - _gcAtReset) / Profiler.Seconds * 60;
 
-        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList());
+        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count);
 
         private static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
         {
@@ -306,7 +306,7 @@ namespace Hotspot
             sb.AppendLine(FormatTop(snapshot.Probes, seconds, 50));
             sb.AppendLine();
             sb.AppendLine("Spikes, newest first:");
-            sb.AppendLine(FormatSpikes(snapshot.Spikes));
+            sb.AppendLine(FormatSpikes(snapshot.Spikes, snapshot.TimedMethods));
             if (!string.IsNullOrEmpty(snapshot.Entities))
             {
                 sb.AppendLine();
@@ -443,15 +443,21 @@ namespace Hotspot
             }
         }
 
-        private static string FormatSpikes(List<SpikeSnapshot> spikes)
+        internal const string DeepTip = "Tip: run 'hotspot deep on' to also time Harmony patches and Unity components.";
+
+        internal static string FormatSpikes(List<SpikeSnapshot> spikes, int timedMethods)
         {
             if (spikes.Count == 0)
                 return "No spikes yet.";
 
             StringBuilder sb = new StringBuilder();
+            bool mostlyUnseen = false;
             foreach (SpikeSnapshot spike in spikes)
             {
                 double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+                if (spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
+                    mostlyUnseen = true;
+
                 sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
                 foreach (string line in spike.Top)
                     sb.AppendLine("    " + line);
@@ -459,6 +465,10 @@ namespace Hotspot
                 if (!string.IsNullOrEmpty(spike.Live))
                     sb.AppendLine("    live: " + spike.Live);
             }
+
+            // Once per list: with deep timing already on there is nothing more Hotspot could time.
+            if (mostlyUnseen && timedMethods == 0)
+                sb.AppendLine(DeepTip);
 
             return sb.ToString().TrimEnd();
         }

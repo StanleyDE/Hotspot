@@ -25,9 +25,10 @@ namespace Hotspot
             "hotspot entities        ragdolls, pickups, toys, networked objects and coroutines per plugin\n" +
             "hotspot patches [name]  Harmony patches per plugin\n" +
             "hotspot threads         CPU use per thread since the last call\n" +
+            "hotspot deep on         also time Harmony patches and Unity components (both of the next two)\n" +
             "hotspot deep patches    also time every Harmony patch method (adds a moment of lag while patching)\n" +
             "hotspot deep components also time Update methods in plugins and dependencies (add a name for just one)\n" +
-            "hotspot deep off        stop the deep timing\n" +
+            "hotspot deep off        stop all deep timing\n" +
             "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30), or show the last capture\n" +
             "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
             "hotspot report          writes all of the above to a file\n" +
@@ -129,18 +130,23 @@ namespace Hotspot
 
         private static string Deep(string what, string filter)
         {
-            switch (what)
+            DeepParts parts = CommandArgs.ParseDeep(what);
+            if (parts == DeepParts.None)
+                return Help;
+
+            if (parts == DeepParts.Off)
             {
-                case "patches":
-                    return Probes.MethodProbe.TimePatches();
-                case "components":
-                    return Probes.MethodProbe.TimeComponents(filter);
-                case "off":
-                    Probes.MethodProbe.Stop();
-                    return "Deep timing is off.";
-                default:
-                    return Help;
+                Probes.MethodProbe.Stop();
+                return "Deep timing is off.";
             }
+
+            // 'deep on' means everything, so a third word only narrows 'deep components'.
+            if (parts == DeepParts.Components)
+                return Probes.MethodProbe.TimeComponents(filter);
+            if (parts == DeepParts.Patches)
+                return Probes.MethodProbe.TimePatches();
+
+            return Probes.MethodProbe.TimePatches() + "\n" + Probes.MethodProbe.TimeComponents();
         }
 
         private static int Number(ArraySegment<string> arguments, int index, int fallback)
