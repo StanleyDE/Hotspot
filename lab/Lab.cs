@@ -1,0 +1,281 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using CommandSystem;
+using HarmonyLib;
+using LabApi.Events.Arguments.ServerEvents;
+using LabApi.Events.Handlers;
+using LabApi.Loader.Features.Plugins;
+using MEC;
+using UnityEngine;
+
+namespace HotspotLab
+{
+    // Known costs for checking Hotspot against. Every injected delay is timed here as
+    // well and written to the console with a [truth] tag, so the two can be compared.
+    public class LabPlugin : Plugin
+    {
+        public static LabPlugin Instance;
+
+        internal static readonly Dictionary<string, (long Count, double Ms)> Truth = new Dictionary<string, (long, double)>();
+
+        internal static volatile bool PatchSpike;
+        internal static volatile bool UpdateSpike;
+        internal static double PatchBusyMs;
+        internal static double UpdateBusyMs;
+
+        private readonly List<CoroutineHandle> _loops = new List<CoroutineHandle>();
+        private GameObject _host;
+        private Harmony _harmony;
+
+        public override string Name => "HotspotLab";
+        public override string Description => "Hotspot test plugin";
+        public override string Author => "StanleyDE";
+        public override Version Version => new Version(1, 0, 0);
+        public override Version RequiredApiVersion => new Version(2, 0, 0);
+
+        public override void Enable()
+        {
+            Instance = this;
+            ServerEvents.CommandExecuted += OnCommandExecuted;
+            ServerEvents.WaitingForPlayers += OnWaiting;
+        }
+
+        public override void Disable()
+        {
+            Stop();
+            ServerEvents.CommandExecuted -= OnCommandExecuted;
+            ServerEvents.WaitingForPlayers -= OnWaiting;
+            Instance = null;
+        }
+
+        internal static void Busy(string label, double ms)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.Elapsed.TotalMilliseconds < ms)
+            {
+            }
+
+            Note(label, sw.Elapsed.TotalMilliseconds);
+        }
+
+        internal static void Sleep(string label, int ms)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            Thread.Sleep(ms);
+            Note(label, sw.Elapsed.TotalMilliseconds);
+        }
+
+        private static void Note(string label, double ms)
+        {
+            lock (Truth)
+            {
+                Truth.TryGetValue(label, out (long Count, double Ms) t);
+                Truth[label] = (t.Count + 1, t.Ms + ms);
+            }
+        }
+
+        public void Start(double coroutineMs, double updateMs, double patchMs, int allocKb)
+        {
+            Stop();
+            _loops.Add(Timing.RunCoroutine(BusyLoop(coroutineMs)));
+            if (allocKb > 0)
+                _loops.Add(Timing.RunCoroutine(AllocLoop(allocKb)));
+
+            UpdateBusyMs = updateMs;
+            _host = new GameObject("HotspotLab");
+            UnityEngine.Object.DontDestroyOnLoad(_host);
+            _host.AddComponent<BusyComponent>();
+
+            PatchBusyMs = patchMs;
+            _harmony = new Harmony("hotspotlab");
+            _harmony.Patch(AccessTools.DeclaredMethod(typeof(Mirror.NetworkServer), "NetworkLateUpdate"),
+                postfix: new HarmonyMethod(typeof(LabPlugin), nameof(LateUpdatePostfix)));
+        }
+
+        public void Stop()
+        {
+            foreach (CoroutineHandle handle in _loops)
+                Timing.KillCoroutines(handle);
+
+            _loops.Clear();
+            if (_host != null)
+                UnityEngine.Object.Destroy(_host);
+            _host = null;
+            _harmony?.UnpatchAll(_harmony.Id);
+            _harmony = null;
+        }
+
+        private static IEnumerator<float> BusyLoop(double ms)
+        {
+            while (true)
+            {
+                Busy("coroutine BusyLoop", ms);
+                yield return Timing.WaitForOneFrame;
+            }
+        }
+
+        private static IEnumerator<float> AllocLoop(int kb)
+        {
+            while (true)
+            {
+                byte[][] junk = new byte[kb][];
+                for (int i = 0; i < kb; i++)
+                    junk[i] = new byte[1024];
+
+                Note("coroutine AllocLoop kb", kb);
+                yield return Timing.WaitForOneFrame;
+            }
+        }
+
+        private static void LateUpdatePostfix()
+        {
+            if (PatchSpike)
+            {
+                PatchSpike = false;
+                Sleep("patch spike", 70);
+            }
+
+            if (PatchBusyMs > 0)
+                Busy("patch NetworkLateUpdate", PatchBusyMs);
+        }
+
+        private static void OnCommandExecuted(CommandExecutedEventArgs ev)
+        {
+            if (ev.CommandName == "hlab" && ev.Arguments.Count > 0 && ev.Arguments.At(0) == "slowevent")
+                Sleep("event CommandExecuted slow", 80);
+
+            if (ev.CommandName == "hlab" && ev.Arguments.Count > 0 && ev.Arguments.At(0) == "throw")
+                throw new InvalidOperationException("thrown on purpose by HotspotLab");
+        }
+
+        private static long _waiting;
+
+        private static void OnWaiting()
+        {
+            Interlocked.Increment(ref _waiting);
+            Note("event WaitingForPlayers", 0);
+        }
+
+        internal static void FireFromThread(int times)
+        {
+            Task.Run(() =>
+            {
+                for (int i = 0; i < times; i++)
+                {
+                    Note("off-thread raises", 0);
+                    ServerEvents.OnWaitingForPlayers();
+                }
+            });
+        }
+
+        internal static string Dump()
+        {
+            lock (Truth)
+            {
+                List<string> lines = new List<string>();
+                foreach (KeyValuePair<string, (long Count, double Ms)> pair in Truth)
+                    lines.Add($"[truth] {pair.Key}: {pair.Value.Count} calls, {pair.Value.Ms:0.0} ms");
+
+                return string.Join("\n", lines);
+            }
+        }
+    }
+
+    public sealed class BusyComponent : MonoBehaviour
+    {
+        private void Update()
+        {
+            if (LabPlugin.UpdateSpike)
+            {
+                LabPlugin.UpdateSpike = false;
+                LabPlugin.Sleep("update spike", 70);
+            }
+
+            if (LabPlugin.UpdateBusyMs > 0)
+                LabPlugin.Busy("component Update", LabPlugin.UpdateBusyMs);
+        }
+    }
+
+    [CommandHandler(typeof(GameConsoleCommandHandler))]
+    public sealed class LabCommand : ICommand
+    {
+        public string Command => "hlab";
+        public string[] Aliases => Array.Empty<string>();
+        public string Description => "hhlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | delayed | thread | patchspike | updatespike | truth | clear";
+
+        public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+        {
+            string sub = arguments.Count > 0 ? arguments.At(0) : string.Empty;
+            switch (sub)
+            {
+                case "start":
+                    LabPlugin.Instance.Start(Arg(arguments, 1, 0.3), Arg(arguments, 2, 0.5), Arg(arguments, 3, 0.2), (int)Arg(arguments, 4, 0));
+                    response = "lab running";
+                    return true;
+                case "stop":
+                    LabPlugin.Instance.Stop();
+                    response = "lab stopped";
+                    return true;
+                case "throw":
+                    response = "the CommandExecuted handler throws after this";
+                    return true;
+                case "slowevent":
+                    response = "slow handler runs after this command";
+                    return true;
+                case "delayed":
+                    Timing.CallDelayed(0.5f, () => LabPlugin.Sleep("CallDelayed slow", 60));
+                    response = "delayed call in 0.5 s";
+                    return true;
+                case "thread":
+                    LabPlugin.FireFromThread(5);
+                    response = "raising WaitingForPlayers 5x from a worker thread";
+                    return true;
+                case "patchspike":
+                    LabPlugin.PatchSpike = true;
+                    response = "next NetworkLateUpdate sleeps 70 ms";
+                    return true;
+                case "updatespike":
+                    LabPlugin.UpdateSpike = true;
+                    response = "next Update sleeps 70 ms";
+                    return true;
+                case "bench":
+                    response = Bench.Events((int)Arg(arguments, 1, 200000), (int)Arg(arguments, 2, 5));
+                    return true;
+                case "heap":
+                    response = Bench.HeapRead((int)Arg(arguments, 1, 100000));
+                    return true;
+                case "idle":
+                    response = Bench.StartIdle((int)Arg(arguments, 1, 2000));
+                    return true;
+                case "cpu":
+                    Bench.MeasureCpu((float)Arg(arguments, 1, 20));
+                    response = "measuring CPU";
+                    return true;
+                case "dummies":
+                    int n = (int)Arg(arguments, 1, 30);
+                    for (int i = 0; i < n; i++)
+                        NetworkManagerUtils.Dummies.DummyUtils.SpawnDummy("Lab " + i);
+                    LabApi.Features.Wrappers.Round.Start();
+                    response = n + " dummies, round started";
+                    return true;
+                case "truth":
+                    response = LabPlugin.Dump();
+                    return true;
+                case "clear":
+                    lock (LabPlugin.Truth)
+                        LabPlugin.Truth.Clear();
+                    response = "truth cleared";
+                    return true;
+                default:
+                    response = Description;
+                    return false;
+            }
+        }
+
+        private static double Arg(ArraySegment<string> a, int i, double fallback) =>
+            a.Count > i && double.TryParse(a.At(i), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : fallback;
+    }
+}
