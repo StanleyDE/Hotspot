@@ -171,7 +171,7 @@ Download the zip from the releases page and unpack it into your server's `LabAPI
 That puts `Hotspot.dll` in `plugins/global` and `0Harmony.dll` in `dependencies/global`. If you already have `0Harmony.dll` 2.4.3 or newer there, keep yours. Restart the server and look for this line:
 
 ```
-Successfully enabled 'Hotspot', Version: 1.1.0
+Successfully enabled 'Hotspot', Version: 1.2.0
 ```
 
 Give your staff the permission in `LabAPI/configs/permissions.yml`:
