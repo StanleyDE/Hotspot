@@ -44,6 +44,7 @@ namespace Hotspot
             Threads.CurrentOsThread = AppDomain.GetCurrentThreadId();
 #pragma warning restore CS0618
             Threads.Sample(0);
+            Alloc.Check();
 
             if (Config.ProfileEvents)
             {
@@ -64,6 +65,7 @@ namespace Hotspot
             _clock.AddComponent<FrameClock>().Config = Config;
 
             ServerEvents.RoundEnded += OnRoundEnded;
+            ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
             Profiler.Reset();
             Instance = this;
         }
@@ -72,15 +74,28 @@ namespace Hotspot
         {
             Instance = null;
             ServerEvents.RoundEnded -= OnRoundEnded;
+            ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
 
             if (_clock != null)
                 UnityEngine.Object.Destroy(_clock);
 
+            Probes.MethodProbe.Stop();
+            NetworkCapture.Stop();
             _coroutines?.Disable();
             _events?.Disable();
             _coroutines = null;
             _events = null;
             _clock = null;
+        }
+
+        // By the first lobby every plugin is enabled and has added its patches.
+        private void OnWaitingForPlayers()
+        {
+            if (!Config.DeepTimingOnStart || MethodProbe.Count > 0)
+                return;
+
+            Logger.Info(MethodProbe.TimePatches());
+            Logger.Info(MethodProbe.TimeComponents());
         }
 
         private void OnRoundEnded(RoundEndedEventArgs ev)

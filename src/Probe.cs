@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using System.Threading;
 
@@ -7,6 +8,7 @@ namespace Hotspot
     {
         Event,
         Coroutine,
+        Method,
     }
 
     // One measured thing: a single event handler or one kind of coroutine.
@@ -35,6 +37,8 @@ namespace Hotspot
 
         public long Errors;
 
+        public long HeapBytes;
+
         // Work done in the frame that is currently running. The frame clock reads and clears it.
         public long FrameTicks;
 
@@ -47,6 +51,15 @@ namespace Hotspot
         // Calls that came from a thread other than the main one. LabAPI and the game aren't
         // thread safe, so anything counted here is a bug in whoever raised the event.
         public long OffThreadCalls;
+
+        public void Add(long ticks, long heapBefore)
+        {
+            long grown = GC.GetTotalMemory(false) - heapBefore;
+            if (grown > 0)
+                HeapBytes += grown;
+
+            Add(ticks);
+        }
 
         public void Add(long ticks)
         {
@@ -62,6 +75,9 @@ namespace Hotspot
                 MaxTicks = ticks;
 
             FrameTicks += ticks;
+            if (Trace.Recording)
+                Trace.Add(this, ticks);
+
             if (!TouchedThisFrame)
             {
                 TouchedThisFrame = true;
@@ -75,6 +91,7 @@ namespace Hotspot
             Ticks = 0;
             MaxTicks = 0;
             Errors = 0;
+            HeapBytes = 0;
             OffThreadCalls = 0;
         }
     }

@@ -10,6 +10,9 @@ namespace Hotspot
         [Description("Time every MEC coroutine step. Turn this off if another plugin replaces MEC coroutines in a way Hotspot doesn't expect.")]
         public bool ProfileCoroutines { get; set; } = true;
 
+        [Description("Also time Harmony patch methods and the Update methods of plugin components, starting with the first lobby. Patching them freezes the server for a few ms per method once, so this is off by default. 'hotspot deep' does the same on demand.")]
+        public bool DeepTimingOnStart { get; set; } = false;
+
         [Description("A frame that takes longer than this many milliseconds is kept as a spike. The server ticks at 60 per second by default, which leaves about 16.7 ms per frame.")]
         public float SpikeThresholdMs { get; set; } = 50f;
 
