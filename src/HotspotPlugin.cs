@@ -1,0 +1,116 @@
+using System;
+using System.IO;
+using System.Threading;
+using Hotspot.Probes;
+using LabApi.Events.Arguments.ServerEvents;
+using LabApi.Events.Handlers;
+using LabApi.Features.Console;
+using LabApi.Loader;
+using LabApi.Loader.Features.Plugins;
+using LabApi.Loader.Features.Plugins.Enums;
+using UnityEngine;
+using Logger = LabApi.Features.Console.Logger;
+
+namespace Hotspot
+{
+    public class HotspotPlugin : Plugin<Config>
+    {
+        private EventProbe _events;
+        private CoroutineProbe _coroutines;
+        private GameObject _clock;
+
+        internal static HotspotPlugin Instance { get; private set; }
+
+        public override string Name => "Hotspot";
+
+        public override string Description => "Shows which plugin, event or coroutine is slowing your server down.";
+
+        public override string Author => "StanleyDE";
+
+        public override Version Version => new Version(1, 0, 0);
+
+        public override Version RequiredApiVersion => new Version(2, 0, 0);
+
+        // Enable before other plugins so their handlers are wrapped as they subscribe.
+        // Anything that subscribed earlier is picked up when the probe starts anyway.
+        public override LoadPriority Priority => LoadPriority.Highest;
+
+        internal DirectoryInfo ReportFolder => this.GetConfigDirectory();
+
+        public override void Enable()
+        {
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+#pragma warning disable CS0618 // still the only way to get the OS id of the main thread on Windows
+            Threads.CurrentOsThread = AppDomain.GetCurrentThreadId();
+#pragma warning restore CS0618
+            Threads.Sample(0);
+
+            if (Config.ProfileEvents)
+            {
+                EventProbe probe = new EventProbe();
+                if (TryStart("Event timing", probe.Enable, probe.Disable))
+                    _events = probe;
+            }
+
+            if (Config.ProfileCoroutines)
+            {
+                CoroutineProbe probe = new CoroutineProbe();
+                if (TryStart("Coroutine timing", probe.Enable, probe.Disable))
+                    _coroutines = probe;
+            }
+
+            _clock = new GameObject("Hotspot");
+            UnityEngine.Object.DontDestroyOnLoad(_clock);
+            _clock.AddComponent<FrameClock>().Config = Config;
+
+            ServerEvents.RoundEnded += OnRoundEnded;
+            Profiler.Reset();
+            Instance = this;
+        }
+
+        public override void Disable()
+        {
+            Instance = null;
+            ServerEvents.RoundEnded -= OnRoundEnded;
+
+            if (_clock != null)
+                UnityEngine.Object.Destroy(_clock);
+
+            _coroutines?.Disable();
+            _events?.Disable();
+            _coroutines = null;
+            _events = null;
+            _clock = null;
+        }
+
+        private void OnRoundEnded(RoundEndedEventArgs ev)
+        {
+            if (!Config.ReportOnRoundEnd)
+                return;
+
+            try
+            {
+                Logger.Info("Round report written to " + Report.WriteFile(ReportFolder));
+            }
+            catch (IOException e)
+            {
+                Logger.Warn("Couldn't write the round report: " + e.Message);
+            }
+        }
+
+        private static bool TryStart(string name, Action enable, Action undo)
+        {
+            try
+            {
+                enable();
+                return true;
+            }
+            catch (Exception e)
+            {
+                undo();
+                Logger.Warn($"{name} is off, it doesn't match this game version: {e.Message}");
+                return false;
+            }
+        }
+    }
+}

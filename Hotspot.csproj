@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Version>1.0.0</Version>
+    <DebugType>none</DebugType>
+    <SL_REFERENCES Condition="'$(SL_REFERENCES)' == ''">$(MSBuildThisFileDirectory)lib</SL_REFERENCES>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(SL_REFERENCES)\LabApi.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\Northwood.SCPSL.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\CommandSystem.Core.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\DigitalDust.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\Northwood.Versioning.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\YamlDotNet.dll" Private="false" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,25 @@
+using System.ComponentModel;
+
+namespace Hotspot
+{
+    public class Config
+    {
+        [Description("Time every LabAPI event handler and say which plugin it belongs to.")]
+        public bool ProfileEvents { get; set; } = true;
+
+        [Description("Time every MEC coroutine step. Turn this off if another plugin replaces MEC coroutines in a way Hotspot doesn't expect.")]
+        public bool ProfileCoroutines { get; set; } = true;
+
+        [Description("A frame that takes longer than this many milliseconds is kept as a spike. The server ticks at 60 per second by default, which leaves about 16.7 ms per frame.")]
+        public float SpikeThresholdMs { get; set; } = 50f;
+
+        [Description("How many spikes to keep. The oldest one is dropped first.")]
+        public int SpikeHistory { get; set; } = 50;
+
+        [Description("Write a short line to the server console when a spike happens. At most one every 10 seconds.")]
+        public bool LogSpikes { get; set; } = true;
+
+        [Description("Write a full report to the Hotspot config folder at the end of every round.")]
+        public bool ReportOnRoundEnd { get; set; } = false;
+    }
+}
