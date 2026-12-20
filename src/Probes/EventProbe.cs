@@ -198,6 +198,7 @@ namespace Hotspot.Probes
             {
                 long alloc = Alloc.Mark();
                 long start = Stopwatch.GetTimestamp();
+                bool timed = probe.Enter(start);
                 try
                 {
                     handler(ev);
@@ -208,7 +209,8 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    probe.Add(Stopwatch.GetTimestamp() - start, alloc);
+                    if (timed)
+                        probe.Exit(Stopwatch.GetTimestamp() - start, alloc);
                 }
             };
         }
@@ -219,6 +221,7 @@ namespace Hotspot.Probes
             {
                 long alloc = Alloc.Mark();
                 long start = Stopwatch.GetTimestamp();
+                bool timed = probe.Enter(start);
                 try
                 {
                     handler();
@@ -229,7 +232,8 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    probe.Add(Stopwatch.GetTimestamp() - start, alloc);
+                    if (timed)
+                        probe.Exit(Stopwatch.GetTimestamp() - start, alloc);
                 }
             };
         }

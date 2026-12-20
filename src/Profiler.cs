@@ -49,12 +49,13 @@ namespace Hotspot
 
         public static double Seconds => Math.Max(Since.Elapsed.TotalSeconds, 0.001);
 
-        // Main thread time per second of real time, summed per plugin.
+        // Main thread time per second of real time, summed per plugin. Own time only, so a
+        // handler that calls another plugin's patched method doesn't count that time twice.
         public static List<KeyValuePair<string, double>> ByOwner()
         {
             return Probes.Values
                 .GroupBy(p => p.Owner)
-                .Select(g => new KeyValuePair<string, double>(g.Key, g.Sum(p => p.TotalMs) / Seconds))
+                .Select(g => new KeyValuePair<string, double>(g.Key, g.Sum(p => p.SelfMs) / Seconds))
                 .OrderByDescending(p => p.Value)
                 .ToList();
         }

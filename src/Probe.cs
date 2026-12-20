@@ -1,4 +1,3 @@
-using System;
 using System.Diagnostics;
 using System.Threading;
 
@@ -31,20 +30,31 @@ namespace Hotspot
 
         public long Calls;
 
+        // Whole calls, including timed calls that ran inside them.
         public long Ticks;
+
+        // The part of Ticks spent in other timed calls (a deep-timed patch inside a handler).
+        public long InsideTicks;
 
         public long MaxTicks;
 
         public long Errors;
 
+        // Allocations of this probe's own code, without those of timed calls inside it.
         public long HeapBytes;
 
-        // Work done in the frame that is currently running. The frame clock reads and clears it.
+        // Own time in the frame that is currently running. The frame clock reads and clears it.
         public long FrameTicks;
 
         public bool TouchedThisFrame;
 
+        public long SelfTicks => Ticks - InsideTicks;
+
         public double TotalMs => Ticks * TicksToMs;
+
+        public double SelfMs => SelfTicks * TicksToMs;
+
+        public double InsideMs => InsideTicks * TicksToMs;
 
         public double MaxMs => MaxTicks * TicksToMs;
 
@@ -52,39 +62,35 @@ namespace Hotspot
         // thread safe, so anything counted here is a bug in whoever raised the event.
         public long OffThreadCalls;
 
-        // Uses per-thread allocations when the runtime exposes them, otherwise heap growth.
-        public void Add(long ticks, long allocBefore)
+        // Off the main thread a call is only counted. Exit must follow only when this is true.
+        public bool Enter(long start)
         {
-            if (!OnMainThread())
-                return;
+            if (Thread.CurrentThread.ManagedThreadId != Profiler.MainThreadId)
+            {
+                Interlocked.Increment(ref OffThreadCalls);
+                return false;
+            }
 
-            HeapBytes += Alloc.Delta(allocBefore);
-            Count(ticks);
+            CallStack.Push(this, start);
+            return true;
         }
 
-        public void Add(long ticks)
+        // allocBefore comes from Alloc.Mark: per-thread allocations where the runtime has them,
+        // otherwise heap growth.
+        public void Exit(long ticks, long allocBefore)
         {
-            if (OnMainThread())
-                Count(ticks);
-        }
+            long bytes = Alloc.Delta(allocBefore);
+            (long insideTicks, long insideBytes) = CallStack.Pop(ticks, bytes);
 
-        private bool OnMainThread()
-        {
-            if (Thread.CurrentThread.ManagedThreadId == Profiler.MainThreadId)
-                return true;
-
-            Interlocked.Increment(ref OffThreadCalls);
-            return false;
-        }
-
-        private void Count(long ticks)
-        {
             Calls++;
             Ticks += ticks;
+            InsideTicks += insideTicks;
             if (ticks > MaxTicks)
                 MaxTicks = ticks;
+            if (bytes > insideBytes)
+                HeapBytes += bytes - insideBytes;
 
-            FrameTicks += ticks;
+            FrameTicks += ticks - insideTicks;
             if (Trace.Recording)
                 Trace.Add(this, ticks);
 
@@ -99,6 +105,7 @@ namespace Hotspot
         {
             Calls = 0;
             Ticks = 0;
+            InsideTicks = 0;
             MaxTicks = 0;
             Errors = 0;
             HeapBytes = 0;

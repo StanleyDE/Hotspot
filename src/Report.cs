@@ -21,7 +21,10 @@ namespace Hotspot
             public string What;
             public long Calls;
             public double TotalMs;
+            public double InsideMs;
             public double MaxMs;
+
+            public double SelfMs => TotalMs - InsideMs;
             public long HeapBytes;
             public long Errors;
             public long OffThreadCalls;
@@ -36,6 +39,7 @@ namespace Hotspot
             public int Players;
             public bool Gc;
             public long AllocatedBytes;
+            public string Live;
             public List<string> Top = new List<string>();
         }
 
@@ -59,6 +63,8 @@ namespace Hotspot
             public double GcPerMinute;
             public int EventHandlers;
             public int TimedMethods;
+            public string Live;
+            public string Entities;
             public List<ProbeSnapshot> Probes = new List<ProbeSnapshot>();
             public List<SpikeSnapshot> Spikes = new List<SpikeSnapshot>();
             public List<KeyValuePair<string, List<string>>> Patches = new List<KeyValuePair<string, List<string>>>();
@@ -82,6 +88,7 @@ namespace Hotspot
             sb.AppendLine($"Managed memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB, {GC.CollectionCount(0)} garbage collections since start");
             sb.AppendLine($"Heap grows by about {Frames.AllocatedBytes / Profiler.Seconds / 1024:0} KB/s, {GcPerMinute():0.#} collections per minute");
             sb.AppendLine($"Watching {EventProbe.HandlerCount} event handlers{(MethodProbe.Count > 0 ? $" and {MethodProbe.Count} methods" : string.Empty)}");
+            sb.AppendLine("Live: " + Census.Line(Census.Take()));
 
             List<KeyValuePair<string, double>> owners = Profiler.ByOwner();
             if (owners.Count > 0)
@@ -92,17 +99,17 @@ namespace Hotspot
                     sb.AppendLine($"  {owner.Value,7:0.00} ms/s  {owner.Key}");
             }
 
-            List<Probe> heaviest = Profiler.All.Where(p => p.Calls > 0).OrderByDescending(p => p.Ticks).Take(3).ToList();
+            List<Probe> heaviest = Profiler.All.Where(p => p.Calls > 0).OrderByDescending(p => p.SelfTicks).Take(3).ToList();
             if (heaviest.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("Heaviest single things:");
                 foreach (Probe p in heaviest)
-                    sb.AppendLine($"  {p.TotalMs / Profiler.Seconds,7:0.00} ms/s, max {p.MaxMs:0.0} ms  {p.Owner}  {p.What}");
+                    sb.AppendLine($"  {p.SelfMs / Profiler.Seconds,7:0.00} ms/s, max {p.MaxMs:0.0} ms  {p.Owner}  {p.What}");
             }
 
             sb.AppendLine();
-            sb.AppendLine("More: hotspot spikes, hotspot top, hotspot help");
+            sb.AppendLine("More: hotspot spikes, hotspot top, hotspot entities, hotspot help");
 
             return sb.ToString().TrimEnd();
         }
@@ -136,26 +143,21 @@ namespace Hotspot
             if (!string.IsNullOrEmpty(owner))
                 probes = probes.Where(p => p.Owner.IndexOf(owner, StringComparison.OrdinalIgnoreCase) >= 0);
 
-            List<Probe> list = probes.OrderByDescending(p => p.Ticks).Take(count).ToList();
-            if (list.Count == 0)
-                return "Nothing measured yet.";
-
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine($"Most expensive over {Duration(Profiler.Seconds)}:");
-            sb.AppendLine("   ms/s    avg us   max ms     calls    KB/s  plugin / what");
-            foreach (Probe p in list)
-            {
-                double avg = p.Calls > 0 ? p.TotalMs * 1000 / p.Calls : 0;
-                sb.Append($"{p.TotalMs / Profiler.Seconds,7:0.00} {avg,9:0.0} {p.MaxMs,8:0.0} {p.Calls,9} {p.HeapBytes / Profiler.Seconds / 1024,7:0}  {p.Owner}  {p.What}");
-                if (p.Errors > 0)
-                    sb.Append($"  [{p.Errors} errors]");
-                if (p.OffThreadCalls > 0)
-                    sb.Append($"  [{p.OffThreadCalls} calls off the main thread]");
-                sb.AppendLine();
-            }
-
-            return sb.ToString().TrimEnd();
+            return FormatTop(probes.Select(Snap).ToList(), Profiler.Seconds, count);
         }
+
+        private static ProbeSnapshot Snap(Probe p) => new ProbeSnapshot
+        {
+            Owner = p.Owner,
+            What = p.What,
+            Calls = p.Calls,
+            TotalMs = p.TotalMs,
+            InsideMs = p.InsideMs,
+            MaxMs = p.MaxMs,
+            HeapBytes = p.HeapBytes,
+            Errors = p.Errors,
+            OffThreadCalls = p.OffThreadCalls,
+        };
 
         private static int _gcAtReset;
 
@@ -163,24 +165,20 @@ namespace Hotspot
 
         private static double GcPerMinute() => (GC.CollectionCount(0) - _gcAtReset) / Profiler.Seconds * 60;
 
-        public static string SpikeList(int count)
+        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList());
+
+        private static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
         {
-            if (Spikes.Count == 0)
-                return "No spikes yet.";
-
-            StringBuilder sb = new StringBuilder();
-            foreach (Spike spike in Spikes.Newest.Take(count))
-            {
-                // A normal frame already takes the whole budget, mostly waiting for the next tick.
-                double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
-                sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
-                foreach (string line in spike.Top)
-                    sb.AppendLine("    " + line);
-                sb.AppendLine($"    {unmeasured:0.0} ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)");
-            }
-
-            return sb.ToString().TrimEnd();
-        }
+            At = s.At,
+            FrameMs = s.FrameMs,
+            MeasuredMs = s.MeasuredMs,
+            BudgetMs = s.BudgetMs,
+            Players = s.Players,
+            Gc = s.Gc,
+            AllocatedBytes = s.AllocatedBytes,
+            Live = s.Live,
+            Top = new List<string>(s.Top),
+        };
 
         // Which plugin patches which game method. Patches on methods that run every frame
         // are the usual suspects when the time isn't in events or coroutines.
@@ -281,39 +279,13 @@ namespace Hotspot
                 GcPerMinute = GcPerMinute(),
                 EventHandlers = EventProbe.HandlerCount,
                 TimedMethods = MethodProbe.Count,
+                Live = Census.Line(Census.Take()),
+                Entities = Census.Details(),
                 Patches = CollectPatches(),
             };
 
-            foreach (Probe p in Profiler.All)
-            {
-                snapshot.Probes.Add(new ProbeSnapshot
-                {
-                    Owner = p.Owner,
-                    What = p.What,
-                    Calls = p.Calls,
-                    TotalMs = p.TotalMs,
-                    MaxMs = p.MaxMs,
-                    HeapBytes = p.HeapBytes,
-                    Errors = p.Errors,
-                    OffThreadCalls = p.OffThreadCalls,
-                });
-            }
-
-            foreach (Spike s in Spikes.Newest)
-            {
-                snapshot.Spikes.Add(new SpikeSnapshot
-                {
-                    At = s.At,
-                    FrameMs = s.FrameMs,
-                    MeasuredMs = s.MeasuredMs,
-                    BudgetMs = s.BudgetMs,
-                    Players = s.Players,
-                    Gc = s.Gc,
-                    AllocatedBytes = s.AllocatedBytes,
-                    Top = new List<string>(s.Top),
-                });
-            }
-
+            snapshot.Probes.AddRange(Profiler.All.Select(Snap));
+            snapshot.Spikes.AddRange(Spikes.Newest.Select(Snap));
             return snapshot;
         }
 
@@ -339,6 +311,13 @@ namespace Hotspot
             sb.AppendLine();
             sb.AppendLine("Spikes, newest first:");
             sb.AppendLine(FormatSpikes(snapshot.Spikes));
+            if (!string.IsNullOrEmpty(snapshot.Entities))
+            {
+                sb.AppendLine();
+                sb.AppendLine("Objects and coroutines:");
+                sb.AppendLine(snapshot.Entities);
+            }
+
             sb.AppendLine();
             sb.AppendLine("Harmony patches:");
             sb.AppendLine(FormatPatches(snapshot.Patches, null));
@@ -361,10 +340,12 @@ namespace Hotspot
             sb.AppendLine($"Managed memory {snapshot.ManagedMemoryBytes / (1024 * 1024)} MB, {snapshot.GcCollections} garbage collections since start");
             sb.AppendLine($"Heap grows by about {snapshot.AllocatedBytes / seconds / 1024:0} KB/s, {snapshot.GcPerMinute:0.#} collections per minute");
             sb.AppendLine($"Watching {snapshot.EventHandlers} event handlers{(snapshot.TimedMethods > 0 ? $" and {snapshot.TimedMethods} methods" : string.Empty)}");
+            if (!string.IsNullOrEmpty(snapshot.Live))
+                sb.AppendLine("Live: " + snapshot.Live);
 
             List<KeyValuePair<string, double>> owners = snapshot.Probes
                 .GroupBy(p => p.Owner)
-                .Select(g => new KeyValuePair<string, double>(g.Key, g.Sum(p => p.TotalMs) / seconds))
+                .Select(g => new KeyValuePair<string, double>(g.Key, g.Sum(p => p.SelfMs) / seconds))
                 .OrderByDescending(p => p.Value)
                 .ToList();
             if (owners.Count > 0)
@@ -375,17 +356,17 @@ namespace Hotspot
                     sb.AppendLine($"  {owner.Value,7:0.00} ms/s  {owner.Key}");
             }
 
-            List<ProbeSnapshot> heaviest = snapshot.Probes.Where(p => p.Calls > 0).OrderByDescending(p => p.TotalMs).Take(3).ToList();
+            List<ProbeSnapshot> heaviest = snapshot.Probes.Where(p => p.Calls > 0).OrderByDescending(p => p.SelfMs).Take(3).ToList();
             if (heaviest.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("Heaviest single things:");
                 foreach (ProbeSnapshot p in heaviest)
-                    sb.AppendLine($"  {p.TotalMs / seconds,7:0.00} ms/s, max {p.MaxMs:0.0} ms  {p.Owner}  {p.What}");
+                    sb.AppendLine($"  {p.SelfMs / seconds,7:0.00} ms/s, max {p.MaxMs:0.0} ms  {p.Owner}  {p.What}");
             }
 
             sb.AppendLine();
-            sb.AppendLine("More: hotspot spikes, hotspot top, hotspot help");
+            sb.AppendLine("More: hotspot spikes, hotspot top, hotspot entities, hotspot help");
 
             return sb.ToString().TrimEnd();
         }
@@ -409,19 +390,22 @@ namespace Hotspot
         {
             List<ProbeSnapshot> list = probes
                 .Where(p => p.Calls > 0 || p.OffThreadCalls > 0)
-                .OrderByDescending(p => p.TotalMs)
+                .OrderByDescending(p => p.SelfMs)
                 .Take(count)
                 .ToList();
             if (list.Count == 0)
                 return "Nothing measured yet.";
 
+            // ms/s and KB/s are the probe's own share; avg and max are whole calls.
             StringBuilder sb = new StringBuilder();
             sb.AppendLine($"Most expensive over {Duration(seconds)}:");
             sb.AppendLine("   ms/s    avg us   max ms     calls    KB/s  plugin / what");
             foreach (ProbeSnapshot p in list)
             {
                 double avg = p.Calls > 0 ? p.TotalMs * 1000 / p.Calls : 0;
-                sb.Append($"{p.TotalMs / seconds,7:0.00} {avg,9:0.0} {p.MaxMs,8:0.0} {p.Calls,9} {p.HeapBytes / seconds / 1024,7:0}  {p.Owner}  {p.What}");
+                sb.Append($"{p.SelfMs / seconds,7:0.00} {avg,9:0.0} {p.MaxMs,8:0.0} {p.Calls,9} {p.HeapBytes / seconds / 1024,7:0}  {p.Owner}  {p.What}");
+                if (p.InsideMs / seconds >= 0.005)
+                    sb.Append($"  [+{p.InsideMs / seconds:0.00} ms/s in timed calls inside]");
                 if (p.Errors > 0)
                     sb.Append($"  [{p.Errors} errors]");
                 if (p.OffThreadCalls > 0)
@@ -445,6 +429,8 @@ namespace Hotspot
                 foreach (string line in spike.Top)
                     sb.AppendLine("    " + line);
                 sb.AppendLine($"    {unmeasured:0.0} ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)");
+                if (!string.IsNullOrEmpty(spike.Live))
+                    sb.AppendLine("    live: " + spike.Live);
             }
 
             return sb.ToString().TrimEnd();

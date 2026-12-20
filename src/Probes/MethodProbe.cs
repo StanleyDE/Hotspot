@@ -42,14 +42,19 @@ namespace Hotspot.Probes
             return Patch(wanted, "patch methods");
         }
 
-        public static string TimeComponents()
+        // Shared libraries from dependencies/ (hint frameworks, audio players) run their own
+        // components too, so they're included. A filter keeps it to matching plugins or libraries.
+        public static string TimeComponents(string filter = null)
         {
             Assembly self = typeof(MethodProbe).Assembly;
             List<(MethodBase Method, string What)> wanted = new List<(MethodBase, string)>();
 
-            foreach (Assembly assembly in PluginLoader.Plugins.Values.Distinct())
+            foreach (Assembly assembly in PluginLoader.Plugins.Values.Concat(PluginLoader.Dependencies).Distinct())
             {
-                if (assembly == self)
+                if (assembly == self || assembly == typeof(Harmony).Assembly)
+                    continue;
+
+                if (!string.IsNullOrEmpty(filter) && Owners.Of(assembly).IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
 
                 foreach (Type type in SafeTypes(assembly))
@@ -134,17 +139,28 @@ namespace Hotspot.Probes
             }
         }
 
-        private static void Before(out (long Ticks, long Alloc) __state) => __state = (Stopwatch.GetTimestamp(), Alloc.Mark());
-
-        private static void After((long Ticks, long Alloc) __state, MethodBase __originalMethod)
+        private static void Before(out (Probe Probe, long Ticks, long Alloc) __state, MethodBase __originalMethod)
         {
-            // An earlier prefix threw, so ours never ran and the state is empty.
-            if (__state.Ticks == 0)
+            __state = default;
+            if (!Timed.TryGetValue(__originalMethod, out Probe probe))
                 return;
 
-            long ticks = Stopwatch.GetTimestamp() - __state.Ticks;
-            if (Timed.TryGetValue(__originalMethod, out Probe probe))
-                probe.Add(ticks, __state.Alloc);
+            long alloc = Alloc.Mark();
+            long start = Stopwatch.GetTimestamp();
+            if (probe.Enter(start))
+                __state = (probe, start, alloc);
+        }
+
+        // If an earlier prefix threw, ours never ran and the state is empty.
+        private static void After((Probe Probe, long Ticks, long Alloc) __state, Exception __exception)
+        {
+            if (__state.Probe == null)
+                return;
+
+            if (__exception != null)
+                __state.Probe.Errors++;
+
+            __state.Probe.Exit(Stopwatch.GetTimestamp() - __state.Ticks, __state.Alloc);
         }
     }
 }

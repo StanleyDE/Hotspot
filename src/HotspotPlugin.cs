@@ -29,7 +29,7 @@ namespace Hotspot
 
         public override string Author => "StanleyDE";
 
-        public override Version Version => new Version(1, 0, 1);
+        public override Version Version => new Version(1, 1, 0);
 
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 
@@ -70,8 +70,10 @@ namespace Hotspot
             RoundRestart.OnRestartTriggered += OnRestartTriggered;
             ServerEvents.RoundRestarted += OnRoundRestarted;
             ServerEvents.RoundEnded += OnRoundEnded;
+            ServerEvents.RoundStarted += OnRoundStarted;
             ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
             Profiler.Reset();
+            Watchdog.Start(Config.FreezeSeconds, ReportFolder);
             Instance = this;
         }
 
@@ -81,7 +83,9 @@ namespace Hotspot
             RoundRestart.OnRestartTriggered -= OnRestartTriggered;
             ServerEvents.RoundRestarted -= OnRoundRestarted;
             ServerEvents.RoundEnded -= OnRoundEnded;
+            ServerEvents.RoundStarted -= OnRoundStarted;
             ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
+            Watchdog.Stop();
             Frames.Restarting = false;
 
             if (_clock != null)
@@ -105,6 +109,7 @@ namespace Hotspot
         {
             Frames.Restarting = false;
             Owners.Forget();
+            Census.ForgetRound();
 
             if (!Config.DeepTimingOnStart || MethodProbe.Count > 0)
                 return;
@@ -112,6 +117,8 @@ namespace Hotspot
             Logger.Info(MethodProbe.TimePatches());
             Logger.Info(MethodProbe.TimeComponents());
         }
+
+        private void OnRoundStarted() => Census.MarkRoundStart();
 
         private void OnRoundEnded(RoundEndedEventArgs ev)
         {

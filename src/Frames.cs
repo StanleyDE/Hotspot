@@ -18,6 +18,7 @@ namespace Hotspot
         public int Players;
         public bool Gc;
         public long AllocatedBytes;
+        public string Live;
         public List<string> Top = new List<string>();
     }
 
@@ -182,6 +183,10 @@ namespace Hotspot
             long frameStart = _last;
             double ms = (now - _last) * Probe.TicksToMs;
             _last = now;
+            Watchdog.Beat(now);
+
+            if (CallStack.Depth != 0)
+                CallStack.Clear();
 
             bool reset = _resetVersion != Frames.ResetVersion;
             if (reset)
@@ -243,6 +248,9 @@ namespace Hotspot
 
             while (Report.TryTakeMessage(out string reportMessage))
                 LogBackground(reportMessage);
+
+            while (Watchdog.TryTakeMessage(out string freezeMessage))
+                LogBackground(freezeMessage);
         }
 
         private static void LogBackground(string message)
@@ -263,6 +271,7 @@ namespace Hotspot
                 AllocatedBytes = allocated,
                 Players = Player.Count,
                 BudgetMs = Application.targetFrameRate > 0 ? 1000.0 / Application.targetFrameRate : 0,
+                Live = Census.Line(Census.Take()),
             };
 
             foreach (Probe probe in Profiler.Touched.OrderByDescending(p => p.FrameTicks))

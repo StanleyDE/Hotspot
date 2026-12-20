@@ -20,10 +20,11 @@ namespace Hotspot
             "hotspot                 tick rate, frame times and time per plugin\n" +
             "hotspot top [n] [name]  the most expensive event handlers and coroutines, optionally for one plugin\n" +
             "hotspot spikes [n]      the slowest recent frames and what ran in them\n" +
+            "hotspot entities        ragdolls, pickups, toys, networked objects and coroutines per plugin\n" +
             "hotspot patches [name]  Harmony patches per plugin\n" +
             "hotspot threads         CPU use per thread since the last call\n" +
             "hotspot deep patches    also time every Harmony patch method (adds a moment of lag while patching)\n" +
-            "hotspot deep components also time Update methods of plugin components\n" +
+            "hotspot deep components also time Update methods in plugins and dependencies (add a name for just one)\n" +
             "hotspot deep off        stop the deep timing\n" +
             "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30), or show the last capture\n" +
             "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
@@ -60,6 +61,11 @@ namespace Hotspot
                     response = Report.SpikeList(Number(arguments, 1, 5));
                     return true;
 
+                case "entities":
+                case "objects":
+                    response = Census.Details();
+                    return true;
+
                 case "patches":
                     response = Report.Patches(arguments.Count > 1 ? arguments.At(1) : null);
                     return true;
@@ -69,7 +75,7 @@ namespace Hotspot
                     return true;
 
                 case "deep":
-                    response = Deep(arguments.Count > 1 ? arguments.At(1).ToLowerInvariant() : string.Empty);
+                    response = Deep(arguments.Count > 1 ? arguments.At(1).ToLowerInvariant() : string.Empty, arguments.Count > 2 ? arguments.At(2) : null);
                     return response != Help;
 
                 case "network":
@@ -116,14 +122,14 @@ namespace Hotspot
             }
         }
 
-        private static string Deep(string what)
+        private static string Deep(string what, string filter)
         {
             switch (what)
             {
                 case "patches":
                     return Probes.MethodProbe.TimePatches();
                 case "components":
-                    return Probes.MethodProbe.TimeComponents();
+                    return Probes.MethodProbe.TimeComponents(filter);
                 case "off":
                     Probes.MethodProbe.Stop();
                     return "Deep timing is off.";

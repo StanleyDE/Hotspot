@@ -51,11 +51,39 @@ namespace Hotspot.Probes
 
         private static Probe ProbeFor(IEnumerator<float> coroutine)
         {
-            Type type = coroutine.GetType();
+            Type type = Unwrap(ref coroutine);
 
-            // Wrappers like CancelWith and PauseWith hold the real coroutine; CancelWith(Func<bool>)
-            // also holds a delegate, but that's only the condition. Look through them first,
-            // otherwise every wrapped coroutine of every plugin lands in one MEC line.
+            // MEC's own helpers like CallDelayed wrap a delegate. Charge the delegate's owner.
+            if (type.Assembly == Mec && InnerDelegate(type, coroutine) is Delegate inner)
+                return Profiler.Get(ProbeKind.Coroutine, Owners.Of(inner.Method), DelegateName(type, inner));
+
+            if (ByType.TryGetValue(type, out Probe probe))
+                return probe;
+
+            probe = Profiler.Get(ProbeKind.Coroutine, Owners.Of(type), TypeName(type));
+            ByType[type] = probe;
+            return probe;
+        }
+
+        // Same names as the probes, also for coroutines that started before Hotspot did.
+        internal static (string Owner, string What) Describe(IEnumerator<float> coroutine)
+        {
+            if (coroutine is Timed timed)
+                return (timed.Probe.Owner, timed.Probe.What);
+
+            Type type = Unwrap(ref coroutine);
+            if (type.Assembly == Mec && InnerDelegate(type, coroutine) is Delegate inner)
+                return (Owners.Of(inner.Method), DelegateName(type, inner));
+
+            return (Owners.Of(type), TypeName(type));
+        }
+
+        // Wrappers like CancelWith and PauseWith hold the real coroutine; CancelWith(Func<bool>)
+        // also holds a delegate, but that's only the condition. Look through them first,
+        // otherwise every wrapped coroutine of every plugin lands in one MEC line.
+        private static Type Unwrap(ref IEnumerator<float> coroutine)
+        {
+            Type type = coroutine.GetType();
             for (int depth = 0; depth < 8 && type.Assembly == Mec; depth++)
             {
                 if (!(InnerCoroutine(type, coroutine) is IEnumerator<float> wrapped) || wrapped is Timed)
@@ -65,22 +93,14 @@ namespace Hotspot.Probes
                 type = coroutine.GetType();
             }
 
-            // MEC's own helpers like CallDelayed wrap a delegate. Charge the delegate's owner.
-            if (type.Assembly == Mec)
-            {
-                Delegate inner = InnerDelegate(type, coroutine);
-                if (inner != null)
-                    return Profiler.Get(ProbeKind.Coroutine, Owners.Of(inner.Method), "MEC " + Owners.Readable(type.Name) + " -> " + Owners.Describe(inner.Method));
-            }
-
-            if (ByType.TryGetValue(type, out Probe probe))
-                return probe;
-
-            string what = Owners.Readable(type) + "." + Owners.Readable(type.Name);
-            probe = Profiler.Get(ProbeKind.Coroutine, Owners.Of(type), what);
-            ByType[type] = probe;
-            return probe;
+            return type;
         }
+
+        private static string DelegateName(Type type, Delegate inner) => "MEC " + Owners.Readable(type.Name) + " -> " + Owners.Describe(inner.Method);
+
+        private static string TypeName(Type type) => Owners.Readable(type) + "." + Owners.Readable(type.Name);
+
+        internal static IEnumerator<float> Wrap(IEnumerator<float> coroutine, Probe probe) => new Timed(coroutine, probe);
 
         // Iterator classes keep the argument twice: "<>3__coroutine" is the untouched copy for
         // GetEnumerator, the plain field is the one that actually runs.
@@ -135,13 +155,14 @@ namespace Hotspot.Probes
         private sealed class Timed : IEnumerator<float>
         {
             private readonly IEnumerator<float> _inner;
-            private readonly Probe _probe;
 
             public Timed(IEnumerator<float> inner, Probe probe)
             {
                 _inner = inner;
-                _probe = probe;
+                Probe = probe;
             }
+
+            public Probe Probe { get; }
 
             public float Current => _inner.Current;
 
@@ -151,13 +172,21 @@ namespace Hotspot.Probes
             {
                 long alloc = Alloc.Mark();
                 long start = Stopwatch.GetTimestamp();
+                bool timed = Probe.Enter(start);
                 try
                 {
                     return _inner.MoveNext();
                 }
+                catch
+                {
+                    // MEC catches and logs it; counted here so 'hotspot top' shows it like a handler's.
+                    Probe.Errors++;
+                    throw;
+                }
                 finally
                 {
-                    _probe.Add(Stopwatch.GetTimestamp() - start, alloc);
+                    if (timed)
+                        Probe.Exit(Stopwatch.GetTimestamp() - start, alloc);
                 }
             }
 

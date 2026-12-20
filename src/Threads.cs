@@ -38,6 +38,10 @@ namespace Hotspot
                 _lastAt = at;
             }
 
+            // Mono on Windows returns no threads from Process.Threads. Hosts run Linux, where /proc works.
+            if (count == 0)
+                return new List<string> { "CPU per thread isn't available on this system." };
+
             List<string> lines = new List<string>
             {
                 $"{count} threads, CPU over the last {wallMs / 1000:0.#} s (100% = one full core):",
