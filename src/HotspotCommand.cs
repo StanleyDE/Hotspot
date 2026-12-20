@@ -76,8 +76,7 @@ namespace Hotspot
                 case "net":
                     if (arguments.Count > 1 && int.TryParse(arguments.At(1), out int seconds) && seconds > 0)
                     {
-                        NetworkCapture.Start();
-                        MEC.Timing.CallDelayed(Math.Min(seconds, 600), NetworkCapture.Stop);
+                        NetworkCapture.Start(Math.Min(seconds, 600));
                         response = $"Recording outgoing traffic for {Math.Min(seconds, 600)} s. Run 'hotspot network' afterwards.";
                         return true;
                     }

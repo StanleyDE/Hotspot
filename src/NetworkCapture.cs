@@ -17,9 +17,14 @@ namespace Hotspot
 
         public static bool Running { get; private set; }
 
-        public static void Start()
+        // The stop timer belongs to one recording. A new recording kills it, otherwise
+        // the old timer would end the new recording early.
+        private static MEC.CoroutineHandle _stopTimer;
+
+        public static void Start(float seconds)
         {
             Stop();
+            _stopTimer = MEC.Timing.CallDelayed(seconds, Stop);
             Seen.Clear();
             _started = DateTime.UtcNow;
             NetworkDiagnostics.OutMessageEvent += OnSend;
@@ -28,6 +33,12 @@ namespace Hotspot
 
         public static void Stop()
         {
+            if (_stopTimer.IsValid)
+            {
+                MEC.Timing.KillCoroutines(_stopTimer);
+                _stopTimer = default;
+            }
+
             if (!Running)
                 return;
 
@@ -36,11 +47,21 @@ namespace Hotspot
             Running = false;
         }
 
+        // Runs inside Mirror's send path: anything thrown here would cancel the send.
         private static void OnSend(NetworkDiagnostics.MessageInfo info)
         {
-            string key = Name(info.message);
-            Seen.TryGetValue(key, out (long Messages, long Bytes) total);
-            Seen[key] = (total.Messages + info.count, total.Bytes + (long)info.bytes * info.count);
+            if (System.Threading.Thread.CurrentThread.ManagedThreadId != Profiler.MainThreadId)
+                return;
+
+            try
+            {
+                string key = Name(info.message);
+                Seen.TryGetValue(key, out (long Messages, long Bytes) total);
+                Seen[key] = (total.Messages + info.count, total.Bytes + (long)info.bytes * info.count);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private static string Name(NetworkMessage message)
