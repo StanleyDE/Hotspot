@@ -9,10 +9,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="lab/**;tests/**" />
+    <InternalsVisibleTo Include="Hotspot.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="$(SL_REFERENCES)\LabApi.dll" Private="false" />
     <Reference Include="$(SL_REFERENCES)\Northwood.SCPSL.dll" Private="false" />
     <Reference Include="$(SL_REFERENCES)\CommandSystem.Core.dll" Private="false" />
     <Reference Include="$(SL_REFERENCES)\DigitalDust.dll" Private="false" />
+    <Reference Include="$(SL_REFERENCES)\Mirror.dll" Private="false" />
     <Reference Include="$(SL_REFERENCES)\Northwood.Versioning.dll" Private="false" />
     <Reference Include="$(SL_REFERENCES)\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(SL_REFERENCES)\YamlDotNet.dll" Private="false" />
