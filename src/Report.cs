@@ -422,7 +422,7 @@ namespace Hotspot
                 case TopOrder.Alloc:
                     return probes.OrderByDescending(p => p.HeapBytes).ThenByDescending(p => p.SelfMs);
                 case TopOrder.Calls:
-                    return probes.OrderByDescending(p => p.Calls + p.OffThreadCalls).ThenByDescending(p => p.SelfMs);
+                    return probes.OrderByDescending(p => p.Calls).ThenByDescending(p => p.SelfMs);
                 default:
                     return probes.OrderByDescending(p => p.SelfMs);
             }
@@ -466,7 +466,8 @@ namespace Hotspot
                     sb.AppendLine("    live: " + spike.Live);
             }
 
-            // Once per list: with deep timing already on there is nothing more Hotspot could time.
+            // Once per list, and only while nothing is deep-timed: whoever has timed some methods
+            // already knows the command, and 'deep on' would at most add the rest.
             if (mostlyUnseen && timedMethods == 0)
                 sb.AppendLine(DeepTip);
 

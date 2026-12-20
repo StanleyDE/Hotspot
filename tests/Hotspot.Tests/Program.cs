@@ -635,8 +635,17 @@ namespace Hotspot.Tests
             CommandArgs.ParseTop(new[] { "10", "Lab", "calls" }, out order, out count, out owner);
             Check(order == TopOrder.Calls && count == 10 && owner == "Lab", "mode last");
 
-            CommandArgs.ParseTop(new[] { "0", "9999" }, out _, out count, out owner);
-            Check(count == 200 && owner == "0", "count is capped, zero is not a count: " + count + " " + owner);
+            CommandArgs.ParseTop(new[] { "9999" }, out _, out count, out owner);
+            Check(count == 200 && owner == null, "count is capped: " + count);
+
+            CommandArgs.ParseTop(new[] { "0" }, out _, out count, out owner);
+            Check(count == CommandArgs.DefaultTop && owner == null, "zero means the default, like 1.1: " + count + " " + owner);
+
+            CommandArgs.ParseTop(new[] { "-3" }, out _, out count, out owner);
+            Check(count == CommandArgs.DefaultTop && owner == null, "negative means the default: " + count + " " + owner);
+
+            CommandArgs.ParseTop(new[] { "5", "914" }, out _, out count, out owner);
+            Check(count == 5 && owner == "914", "a second number is a plugin name: " + count + " " + owner);
         }
 
         private static void TopSortModes()

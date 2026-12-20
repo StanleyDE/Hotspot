@@ -26,21 +26,31 @@ namespace Hotspot
         public const int DefaultTop = 15;
 
         // Mode, count and plugin may come in any order, so "top 5 max Lab" and "top Lab max 5" both work.
-        // Anything that is neither a mode nor a positive number is the plugin filter.
+        // Like 1.1: the first number is the count even when it's 0 or negative (then the default),
+        // and a second number is a plugin name, so "top 5 914" still filters for a 914 plugin.
         public static void ParseTop(IList<string> words, out TopOrder order, out int count, out string owner)
         {
             order = TopOrder.Time;
             count = DefaultTop;
             owner = null;
+            bool haveCount = false;
 
             foreach (string word in words)
             {
                 if (TryOrder(word, out TopOrder parsed))
+                {
                     order = parsed;
-                else if (int.TryParse(word, out int n) && n > 0)
-                    count = Math.Min(n, 200);
+                }
+                else if (!haveCount && int.TryParse(word, out int n))
+                {
+                    haveCount = true;
+                    if (n > 0)
+                        count = Math.Min(n, 200);
+                }
                 else if (owner == null)
+                {
                     owner = word;
+                }
             }
         }
 
