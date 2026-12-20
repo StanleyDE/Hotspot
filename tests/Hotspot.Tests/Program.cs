@@ -44,6 +44,8 @@ namespace Hotspot.Tests
             Run("top sorts by ms/s, max, alloc and calls", TopSortModes);
             Run("Spikes suggest deep timing once when most of a frame went unseen", DeepTipOnSpikes);
             Run("deep on turns on patches and components, deep off stops both", DeepArguments);
+            Run("share normalizes URLs and reads JSON fields", ShareUrlAndJson);
+            Run("share uploads a report and surfaces server errors", ShareUploadRoundtrip);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
@@ -722,6 +724,89 @@ namespace Hotspot.Tests
         private static string Rows(string top)
         {
             return string.Join(",", top.Split('\n').Skip(2).Select(l => l.TrimEnd().Split(new[] { "  " }, StringSplitOptions.RemoveEmptyEntries).Last()));
+        }
+
+        private static void ShareUrlAndJson()
+        {
+            Check(Share.NormalizeEndpoint("https://hotspot.enzoku.com") == "https://hotspot.enzoku.com/api/reports", "plain origin");
+            Check(Share.NormalizeEndpoint("https://hotspot.enzoku.com/") == "https://hotspot.enzoku.com/api/reports", "trailing slash");
+            Check(Share.NormalizeEndpoint("http://127.0.0.1:8787/api/reports") == "http://127.0.0.1:8787/api/reports", "already full path");
+            Check(Share.NormalizeEndpoint("") == null && Share.NormalizeEndpoint("   ") == null, "empty disables sharing");
+            Check(Share.NormalizeEndpoint("file:///C:/temp") == null && Share.NormalizeEndpoint("not a url") == null, "rejects non-http schemes");
+
+            string ok = "{\"id\":\"ab12cd34\",\"url\":\"https:\\/\\/hotspot.enzoku.com\\/ab12cd34\",\"bytes\":123}";
+            Check(Share.ExtractJsonString(ok, "url") == "https://hotspot.enzoku.com/ab12cd34", "reads escaped url");
+            Check(Share.ExtractJsonString(ok, "id") == "ab12cd34", "reads id");
+            Check(Share.ExtractJsonString("{\"error\":\"Rate limit exceeded.\"}", "error") == "Rate limit exceeded.", "reads error");
+            Check(Share.ExtractJsonString(ok, "missing") == null, "missing key is null");
+        }
+
+        private static void ShareUploadRoundtrip()
+        {
+            int port;
+            using (System.Net.Sockets.TcpListener probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            string prefix = $"http://127.0.0.1:{port}/";
+            string receivedBody = null;
+            int requestCount = 0;
+
+            using (System.Net.HttpListener listener = new System.Net.HttpListener())
+            {
+                listener.Prefixes.Add(prefix);
+                listener.Start();
+
+                Thread server = new Thread(() =>
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        System.Net.HttpListenerContext ctx = listener.GetContext();
+                        requestCount++;
+                        using (StreamReader reader = new StreamReader(ctx.Request.InputStream, System.Text.Encoding.UTF8))
+                            receivedBody = reader.ReadToEnd();
+
+                        byte[] responseBytes;
+                        if (i == 0)
+                        {
+                            ctx.Response.StatusCode = 201;
+                            responseBytes = System.Text.Encoding.UTF8.GetBytes("{\"id\":\"demo1234\",\"url\":\"http://127.0.0.1/demo1234\"}");
+                        }
+                        else
+                        {
+                            ctx.Response.StatusCode = 429;
+                            responseBytes = System.Text.Encoding.UTF8.GetBytes("{\"error\":\"Rate limit exceeded.\"}");
+                        }
+
+                        ctx.Response.ContentType = "application/json";
+                        ctx.Response.OutputStream.Write(responseBytes, 0, responseBytes.Length);
+                        ctx.Response.Close();
+                    }
+                });
+                server.IsBackground = true;
+                server.Start();
+
+                string endpoint = Share.NormalizeEndpoint(prefix);
+                string url = Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:00\n");
+                Check(url == "http://127.0.0.1/demo1234", "returned url: " + url);
+                Check(receivedBody != null && receivedBody.StartsWith("Hotspot report,", StringComparison.Ordinal), "body posted");
+
+                string failure = null;
+                try
+                {
+                    Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:01\n");
+                }
+                catch (InvalidOperationException e)
+                {
+                    failure = e.Message;
+                }
+
+                server.Join(3000);
+                Check(requestCount == 2, "both requests handled");
+                Check(failure != null && failure.Contains("429") && failure.Contains("Rate limit exceeded."), "surfaces status and error: " + failure);
+            }
         }
     }
 }

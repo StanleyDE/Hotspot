@@ -259,6 +259,9 @@ namespace Hotspot
             while (Report.TryTakeMessage(out string reportMessage))
                 LogBackground(reportMessage);
 
+            while (Share.TryTakeMessage(out string shareMessage))
+                LogBackground(shareMessage);
+
             while (Watchdog.TryTakeMessage(out string freezeMessage))
                 LogBackground(freezeMessage);
         }

@@ -27,5 +27,8 @@ namespace Hotspot
 
         [Description("Write a full report to the Hotspot config folder at the end of every round.")]
         public bool ReportOnRoundEnd { get; set; } = false;
+
+        [Description("Where 'hotspot share' uploads a report when you ask for a link. Nothing is ever uploaded on its own. Clear this to disable 'hotspot share'.")]
+        public string ShareUrl { get; set; } = "https://hotspot.enzoku.com";
     }
 }
