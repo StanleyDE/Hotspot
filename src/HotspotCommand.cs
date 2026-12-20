@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using CommandSystem;
 using LabApi.Features.Permissions;
 
@@ -19,6 +20,7 @@ namespace Hotspot
         private const string Help =
             "hotspot                 tick rate, frame times and time per plugin\n" +
             "hotspot top [n] [name]  the most expensive event handlers and coroutines, optionally for one plugin\n" +
+            "hotspot top max|alloc|calls [n] [name]  the same, sorted by the longest call, heap growth or call count\n" +
             "hotspot spikes [n]      the slowest recent frames and what ran in them\n" +
             "hotspot entities        ragdolls, pickups, toys, networked objects and coroutines per plugin\n" +
             "hotspot patches [name]  Harmony patches per plugin\n" +
@@ -54,8 +56,11 @@ namespace Hotspot
                     return true;
 
                 case "top":
-                    response = Report.Top(Number(arguments, 1, 15), arguments.Count > 2 ? arguments.At(2) : (arguments.Count > 1 && !int.TryParse(arguments.At(1), out _) ? arguments.At(1) : null));
+                {
+                    CommandArgs.ParseTop(arguments.Skip(1).ToList(), out TopOrder order, out int count, out string owner);
+                    response = Report.Top(count, owner, order);
                     return true;
+                }
 
                 case "spikes":
                     response = Report.SpikeList(Number(arguments, 1, 5));

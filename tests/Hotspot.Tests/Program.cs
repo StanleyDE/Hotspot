@@ -40,6 +40,8 @@ namespace Hotspot.Tests
             Run("MEC's coroutine lists are found", CoroutineListsFound);
             Run("Watchdog writes a freeze file with what was running", WatchdogFreeze);
             Run("Watchdog stays quiet while paused", WatchdogPaused);
+            Run("top reads mode, count and plugin in any order", TopArguments);
+            Run("top sorts by ms/s, max, alloc and calls", TopSortModes);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
@@ -609,6 +611,63 @@ namespace Hotspot.Tests
             }
 
             Check(!folder.Exists, "no freeze file while idle or restarting");
+        }
+
+        private static void TopArguments()
+        {
+            CommandArgs.ParseTop(new string[0], out TopOrder order, out int count, out string owner);
+            Check(order == TopOrder.Time && count == CommandArgs.DefaultTop && owner == null, "bare top");
+
+            CommandArgs.ParseTop(new[] { "4", "HotspotLab" }, out order, out count, out owner);
+            Check(order == TopOrder.Time && count == 4 && owner == "HotspotLab", "old syntax n and plugin");
+
+            CommandArgs.ParseTop(new[] { "HotspotLab" }, out order, out count, out owner);
+            Check(count == CommandArgs.DefaultTop && owner == "HotspotLab", "old syntax plugin only");
+
+            CommandArgs.ParseTop(new[] { "max" }, out order, out _, out owner);
+            Check(order == TopOrder.Max && owner == null, "max alone is a mode, not a plugin");
+
+            CommandArgs.ParseTop(new[] { "ALLOC", "5", "Lab" }, out order, out count, out owner);
+            Check(order == TopOrder.Alloc && count == 5 && owner == "Lab", "mode first, any case");
+
+            CommandArgs.ParseTop(new[] { "10", "Lab", "calls" }, out order, out count, out owner);
+            Check(order == TopOrder.Calls && count == 10 && owner == "Lab", "mode last");
+
+            CommandArgs.ParseTop(new[] { "0", "9999" }, out _, out count, out owner);
+            Check(count == 200 && owner == "0", "count is capped, zero is not a count: " + count + " " + owner);
+        }
+
+        private static void TopSortModes()
+        {
+            List<Report.ProbeSnapshot> probes = new List<Report.ProbeSnapshot>
+            {
+                // 10 s: busy 5 ms/s, spiky 1 ms/s with an 80 ms call, chatty 0.5 ms/s, garbage 2 ms/s.
+                new Report.ProbeSnapshot { Owner = "LabA", What = "busy", Calls = 600, TotalMs = 50, MaxMs = 0.5, HeapBytes = 0 },
+                new Report.ProbeSnapshot { Owner = "LabA", What = "spiky", Calls = 1, TotalMs = 10, MaxMs = 80, HeapBytes = 1024 },
+                new Report.ProbeSnapshot { Owner = "Other", What = "chatty", Calls = 9000, TotalMs = 5, MaxMs = 0.1, HeapBytes = 2048 },
+                new Report.ProbeSnapshot { Owner = "LabB", What = "garbage", Calls = 600, TotalMs = 20, MaxMs = 1, HeapBytes = 400 * 1024 },
+                new Report.ProbeSnapshot { Owner = "LabA", What = "never ran" },
+            };
+
+            Check(Rows(Report.FormatTop(probes, 10, 10)) == "busy,garbage,spiky,chatty", "ms/s: " + Rows(Report.FormatTop(probes, 10, 10)));
+            Check(Rows(Report.FormatTop(probes, 10, 10, TopOrder.Max)) == "spiky,garbage,busy,chatty", "max");
+            Check(Rows(Report.FormatTop(probes, 10, 10, TopOrder.Alloc)) == "garbage,chatty,spiky,busy", "alloc");
+            Check(Rows(Report.FormatTop(probes, 10, 10, TopOrder.Calls)) == "chatty,busy,garbage,spiky", "calls, tie broken by own time");
+
+            Check(Rows(Report.FormatTop(probes, 10, 2, TopOrder.Max, "lab")) == "spiky,garbage", "filter and count together");
+            Check(Rows(Report.FormatTop(probes, 10, 1, TopOrder.Calls, "LabA")) == "busy", "filter keeps only that plugin");
+
+            Check(Report.FormatTop(probes, 10, 5).StartsWith("Most expensive over 10 s, by ms/s:"), "header names the default order");
+            Check(Report.FormatTop(probes, 10, 5, TopOrder.Max).StartsWith("Most expensive over 10 s, by max ms:"), "header max");
+            Check(Report.FormatTop(probes, 10, 5, TopOrder.Alloc).StartsWith("Most expensive over 10 s, by KB/s:"), "header alloc");
+            Check(Report.FormatTop(probes, 10, 5, TopOrder.Calls).StartsWith("Most expensive over 10 s, by calls:"), "header calls");
+            Check(Report.FormatTop(probes, 10, 5, TopOrder.Max, "Nobody") == "Nothing measured for 'Nobody' yet.", "empty filter result");
+        }
+
+        // The "what" column of each row, in order.
+        private static string Rows(string top)
+        {
+            return string.Join(",", top.Split('\n').Skip(2).Select(l => l.TrimEnd().Split(new[] { "  " }, StringSplitOptions.RemoveEmptyEntries).Last()));
         }
     }
 }

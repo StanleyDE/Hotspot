@@ -137,13 +137,9 @@ namespace Hotspot
             return parts.Length == 3 ? $"{parts[1]} ({parts[2]})" : line;
         }
 
-        public static string Top(int count, string owner)
+        public static string Top(int count, string owner, TopOrder order)
         {
-            IEnumerable<Probe> probes = Profiler.All.Where(p => p.Calls > 0 || p.OffThreadCalls > 0);
-            if (!string.IsNullOrEmpty(owner))
-                probes = probes.Where(p => p.Owner.IndexOf(owner, StringComparison.OrdinalIgnoreCase) >= 0);
-
-            return FormatTop(probes.Select(Snap).ToList(), Profiler.Seconds, count);
+            return FormatTop(Profiler.All.Select(Snap).ToList(), Profiler.Seconds, count, order, owner);
         }
 
         private static ProbeSnapshot Snap(Probe p) => new ProbeSnapshot
@@ -386,19 +382,19 @@ namespace Hotspot
             return "Running smoothly.";
         }
 
-        private static string FormatTop(List<ProbeSnapshot> probes, double seconds, int count)
+        internal static string FormatTop(List<ProbeSnapshot> probes, double seconds, int count, TopOrder order = TopOrder.Time, string owner = null)
         {
-            List<ProbeSnapshot> list = probes
-                .Where(p => p.Calls > 0 || p.OffThreadCalls > 0)
-                .OrderByDescending(p => p.SelfMs)
-                .Take(count)
-                .ToList();
+            IEnumerable<ProbeSnapshot> measured = probes.Where(p => p.Calls > 0 || p.OffThreadCalls > 0);
+            if (!string.IsNullOrEmpty(owner))
+                measured = measured.Where(p => p.Owner.IndexOf(owner, StringComparison.OrdinalIgnoreCase) >= 0);
+
+            List<ProbeSnapshot> list = Sorted(measured, order).Take(count).ToList();
             if (list.Count == 0)
-                return "Nothing measured yet.";
+                return string.IsNullOrEmpty(owner) ? "Nothing measured yet." : $"Nothing measured for '{owner}' yet.";
 
             // ms/s and KB/s are the probe's own share; avg and max are whole calls.
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine($"Most expensive over {Duration(seconds)}:");
+            sb.AppendLine($"Most expensive over {Duration(seconds)}, by {OrderName(order)}:");
             sb.AppendLine("   ms/s    avg us   max ms     calls    KB/s  plugin / what");
             foreach (ProbeSnapshot p in list)
             {
@@ -414,6 +410,37 @@ namespace Hotspot
             }
 
             return sb.ToString().TrimEnd();
+        }
+
+        // Own time breaks ties, so equal counts still list the expensive thing first.
+        private static IEnumerable<ProbeSnapshot> Sorted(IEnumerable<ProbeSnapshot> probes, TopOrder order)
+        {
+            switch (order)
+            {
+                case TopOrder.Max:
+                    return probes.OrderByDescending(p => p.MaxMs).ThenByDescending(p => p.SelfMs);
+                case TopOrder.Alloc:
+                    return probes.OrderByDescending(p => p.HeapBytes).ThenByDescending(p => p.SelfMs);
+                case TopOrder.Calls:
+                    return probes.OrderByDescending(p => p.Calls + p.OffThreadCalls).ThenByDescending(p => p.SelfMs);
+                default:
+                    return probes.OrderByDescending(p => p.SelfMs);
+            }
+        }
+
+        private static string OrderName(TopOrder order)
+        {
+            switch (order)
+            {
+                case TopOrder.Max:
+                    return "max ms";
+                case TopOrder.Alloc:
+                    return "KB/s";
+                case TopOrder.Calls:
+                    return "calls";
+                default:
+                    return "ms/s";
+            }
         }
 
         private static string FormatSpikes(List<SpikeSnapshot> spikes)
