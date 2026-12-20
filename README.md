@@ -8,9 +8,13 @@ It's meant for server owners who want to know which plugin to blame for a laggy 
 
 All output below is real. It comes from a test server running Hotspot next to `HotspotLab`, a plugin in this repo that wastes time on purpose (see [Checking the numbers](#checking-the-numbers)).
 
+`hotspot` starts with one line for admins, then the numbers, then the three heaviest single things for developers:
+
 ```
 > hotspot
-Hotspot, measuring for 11 s. 0 players.
+Stuttering: 1 slow frame since measuring started, the last at 15:42:18 (98 ms). Mostly HotspotLab (ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted).
+
+Measuring for 11 s. 0 players.
 Tick rate 60.0 of 60 (663 frames in the last minute)
 Frame time avg 16.67 ms, p95 17.29 ms, p99 19.83 ms, worst ever 26 ms
 Spikes over the threshold: 0

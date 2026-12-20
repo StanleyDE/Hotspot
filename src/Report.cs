@@ -19,7 +19,9 @@ namespace Hotspot
             double tps = avg > 0 ? 1000 / avg : 0;
             StringBuilder sb = new StringBuilder();
 
-            sb.AppendLine($"Hotspot, measuring for {Duration(Profiler.Seconds)}. {Player.Count} players.");
+            sb.AppendLine(Verdict(tps));
+            sb.AppendLine();
+            sb.AppendLine($"Measuring for {Duration(Profiler.Seconds)}. {Player.Count} players.");
             sb.AppendLine($"Tick rate {tps:0.0} of {Application.targetFrameRate} ({Frames.Filled} frames in the last minute)");
             sb.AppendLine($"Frame time avg {avg:0.00} ms, p95 {Frames.RecentPercentile(0.95):0.00} ms, p99 {Frames.RecentPercentile(0.99):0.00} ms, worst ever {Frames.WorstMs:0} ms");
             sb.AppendLine($"Spikes over the threshold: {Frames.Slow}");
@@ -36,7 +38,42 @@ namespace Hotspot
                     sb.AppendLine($"  {owner.Value,7:0.00} ms/s  {owner.Key}");
             }
 
+            List<Probe> heaviest = Profiler.All.Where(p => p.Calls > 0).OrderByDescending(p => p.Ticks).Take(3).ToList();
+            if (heaviest.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Heaviest single things:");
+                foreach (Probe p in heaviest)
+                    sb.AppendLine($"  {p.TotalMs / Profiler.Seconds,7:0.00} ms/s, max {p.MaxMs:0.0} ms  {p.Owner}  {p.What}");
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("More: hotspot spikes, hotspot top, hotspot help");
+
             return sb.ToString().TrimEnd();
+        }
+
+        // One line an admin can act on without reading the rest.
+        private static string Verdict(double tps)
+        {
+            int target = Application.targetFrameRate;
+            Spike last = Spikes.Newest.FirstOrDefault();
+            string culprit = last != null && last.Top.Count > 0 ? Culprit(last.Top[0]) : null;
+
+            if (Frames.Filled >= 60 && target > 0 && tps < target * 0.95)
+                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (culprit != null ? $" The last slow frame was mostly {culprit}." : string.Empty);
+
+            if (last != null && (DateTime.Now - last.At).TotalMinutes < 5)
+                return $"Stuttering: {Frames.Slow} slow frame{(Frames.Slow == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms)." + (culprit != null ? $" Mostly {culprit}." : " Nothing Hotspot times ran in it, see 'hotspot spikes'.");
+
+            return "Running smoothly.";
+        }
+
+        // "80.6 ms  HotspotLab  ServerEvents..." -> "HotspotLab (ServerEvents...)"
+        private static string Culprit(string line)
+        {
+            string[] parts = line.Split(new[] { "  " }, 3, StringSplitOptions.None);
+            return parts.Length == 3 ? $"{parts[1]} ({parts[2]})" : line;
         }
 
         public static string Top(int count, string owner)
