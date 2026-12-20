@@ -52,17 +52,13 @@ namespace Hotspot
         // thread safe, so anything counted here is a bug in whoever raised the event.
         public long OffThreadCalls;
 
-        // The heap counter covers the whole process, so other threads' allocations count too
-        // and a collection during the call hides some. Good enough to spot the big allocators.
-        public void Add(long ticks, long heapBefore)
+        // Uses per-thread allocations when the runtime exposes them, otherwise heap growth.
+        public void Add(long ticks, long allocBefore)
         {
             if (!OnMainThread())
                 return;
 
-            long grown = GC.GetTotalMemory(false) - heapBefore;
-            if (grown > 0)
-                HeapBytes += grown;
-
+            HeapBytes += Alloc.Delta(allocBefore);
             Count(ticks);
         }
 

@@ -13,11 +13,21 @@ namespace Hotspot
 
         public static long Now => Works ? Read() : 0;
 
+        public static long Mark() => Works ? Read() : GC.GetTotalMemory(false);
+
+        public static long Delta(long before)
+        {
+            long grown = Mark() - before;
+            return grown > 0 ? grown : 0;
+        }
+
         // Fallback: how much the managed heap grew. A collection makes the heap shrink, so
         // only growth counts. Boehm rounds every object up to a size class, so this shows
         // the memory really taken, which is a bit more than what the code asked for.
         // GC.GetTotalMemory(false) costs about 7 ns, cheap enough to call around every handler.
         private static long _lastHeap;
+
+        public static void ResetBaseline() => _lastHeap = GC.GetTotalMemory(false);
 
         public static long HeapGrowth()
         {
@@ -29,14 +39,16 @@ namespace Hotspot
 
         public static void Check()
         {
-            if (Read == null)
-                return;
+            if (Read != null)
+            {
+                long before = Read();
+                byte[] probe = new byte[64 * 1024];
+                long after = Read();
+                GC.KeepAlive(probe);
+                Works = after - before >= probe.Length;
+            }
 
-            long before = Read();
-            byte[] probe = new byte[64 * 1024];
-            long after = Read();
-            GC.KeepAlive(probe);
-            Works = after - before >= probe.Length;
+            ResetBaseline();
         }
 
         private static Func<long> Find()

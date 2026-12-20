@@ -40,6 +40,7 @@ namespace Hotspot
             foreach (Probe probe in Probes.Values)
                 probe.Reset();
 
+            Owners.Forget();
             Frames.Reset();
             Spikes.Clear();
             Since.Restart();

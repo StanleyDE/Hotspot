@@ -35,6 +35,8 @@ namespace Hotspot
         public static double WorstMs;
         public static long Slow;
         public static long AllocatedBytes;
+        public static bool Restarting;
+        internal static int ResetVersion;
 
         public static void Add(float ms, bool slow)
         {
@@ -60,6 +62,8 @@ namespace Hotspot
             WorstMs = 0;
             Slow = 0;
             AllocatedBytes = 0;
+            ResetVersion++;
+            Alloc.ResetBaseline();
         }
 
         public static int Filled => _filled;
@@ -107,19 +111,69 @@ namespace Hotspot
         public static void Clear() => List.Clear();
     }
 
+    // Skips idle frames, round restarts and a short settle period right after them so scene
+    // loads and low idle tick rates don't show up as spikes or drag the averages down.
+    internal sealed class FrameGate
+    {
+        private readonly int _settleFrames;
+        private readonly double _restartSettleSeconds;
+        private int _remaining;
+        private double _restartSettleUntil = double.NegativeInfinity;
+
+        public FrameGate(int settleFrames = 2, double restartSettleSeconds = 1.5)
+        {
+            _settleFrames = Math.Max(0, settleFrames);
+            _restartSettleSeconds = Math.Max(0, restartSettleSeconds);
+        }
+
+        public bool ShouldSkip(bool idle, bool restarting) => ShouldSkip(idle, restarting, 0);
+
+        public bool ShouldSkip(bool idle, bool restarting, double nowSeconds)
+        {
+            if (restarting)
+            {
+                _remaining = _settleFrames;
+                _restartSettleUntil = nowSeconds + _restartSettleSeconds;
+                return true;
+            }
+
+            if (idle)
+            {
+                _remaining = _settleFrames;
+                return true;
+            }
+
+            if (nowSeconds < _restartSettleUntil)
+                return true;
+
+            if (_remaining > 0)
+            {
+                _remaining--;
+                return true;
+            }
+
+            return false;
+        }
+    }
+
     internal sealed class FrameClock : MonoBehaviour
     {
         public Config Config;
 
+        private readonly FrameGate _gate = new FrameGate();
         private long _last;
         private int _gcCount;
         private long _alloc;
+        private int _resetVersion;
         private float _nextLog;
 
         private void Start()
         {
             _last = Stopwatch.GetTimestamp();
             _gcCount = GC.CollectionCount(0);
+            _alloc = Alloc.Now;
+            Alloc.ResetBaseline();
+            _resetVersion = Frames.ResetVersion;
         }
 
         private void Update()
@@ -129,28 +183,49 @@ namespace Hotspot
             double ms = (now - _last) * Probe.TicksToMs;
             _last = now;
 
-            long allocated;
-            if (Alloc.Works)
+            bool reset = _resetVersion != Frames.ResetVersion;
+            if (reset)
+                _resetVersion = Frames.ResetVersion;
+
+            bool skip = _gate.ShouldSkip(IdleMode.IdleModeActive, Frames.Restarting, now / (double)Stopwatch.Frequency);
+            if (skip)
             {
-                long alloc = Alloc.Now;
-                allocated = alloc - _alloc;
-                _alloc = alloc;
+                _alloc = Alloc.Now;
+                Alloc.ResetBaseline();
+                _gcCount = GC.CollectionCount(0);
             }
             else
             {
-                allocated = Alloc.HeapGrowth();
+                long allocated;
+                if (reset)
+                {
+                    _alloc = Alloc.Now;
+                    Alloc.ResetBaseline();
+                    allocated = 0;
+                }
+                else if (Alloc.Works)
+                {
+                    long alloc = Alloc.Now;
+                    allocated = alloc - _alloc;
+                    _alloc = alloc;
+                }
+                else
+                {
+                    allocated = Alloc.HeapGrowth();
+                }
+
+                Frames.AllocatedBytes += allocated;
+
+                int gc = GC.CollectionCount(0);
+                bool gcRan = !reset && gc != _gcCount;
+                _gcCount = gc;
+
+                bool slow = ms >= Config.SpikeThresholdMs;
+                Frames.Add((float)ms, slow);
+
+                if (slow)
+                    Record(ms, gcRan, allocated);
             }
-            Frames.AllocatedBytes += allocated;
-
-            int gc = GC.CollectionCount(0);
-            bool gcRan = gc != _gcCount;
-            _gcCount = gc;
-
-            bool slow = ms >= Config.SpikeThresholdMs;
-            Frames.Add((float)ms, slow);
-
-            if (slow)
-                Record(ms, gcRan, allocated);
 
             foreach (Probe probe in Profiler.Touched)
             {
@@ -164,12 +239,18 @@ namespace Hotspot
                 Trace.WriteInBackground(HotspotPlugin.Instance.ReportFolder);
 
             while (Trace.TryTakeMessage(out string traceMessage))
-            {
-                if (traceMessage.StartsWith("[error] ", StringComparison.Ordinal))
-                    Logger.Error(traceMessage.Substring(8));
-                else
-                    Logger.Info(traceMessage);
-            }
+                LogBackground(traceMessage);
+
+            while (Report.TryTakeMessage(out string reportMessage))
+                LogBackground(reportMessage);
+        }
+
+        private static void LogBackground(string message)
+        {
+            if (message.StartsWith("[error] ", StringComparison.Ordinal))
+                Logger.Error(message.Substring(8));
+            else
+                Logger.Info(message);
         }
 
         private void Record(double ms, bool gcRan, long allocated)

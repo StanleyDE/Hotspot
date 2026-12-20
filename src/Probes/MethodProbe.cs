@@ -134,9 +134,9 @@ namespace Hotspot.Probes
             }
         }
 
-        private static void Before(out (long Ticks, long Heap) __state) => __state = (Stopwatch.GetTimestamp(), GC.GetTotalMemory(false));
+        private static void Before(out (long Ticks, long Alloc) __state) => __state = (Stopwatch.GetTimestamp(), Alloc.Mark());
 
-        private static void After((long Ticks, long Heap) __state, MethodBase __originalMethod)
+        private static void After((long Ticks, long Alloc) __state, MethodBase __originalMethod)
         {
             // An earlier prefix threw, so ours never ran and the state is empty.
             if (__state.Ticks == 0)
@@ -144,7 +144,7 @@ namespace Hotspot.Probes
 
             long ticks = Stopwatch.GetTimestamp() - __state.Ticks;
             if (Timed.TryGetValue(__originalMethod, out Probe probe))
-                probe.Add(ticks, __state.Heap);
+                probe.Add(ticks, __state.Alloc);
         }
     }
 }

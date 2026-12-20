@@ -20,6 +20,7 @@ namespace Hotspot.Probes
         private static readonly Dictionary<LabEvent, string> Names = new Dictionary<LabEvent, string>();
         private static readonly Dictionary<Delegate, Delegate> OriginalOf = new Dictionary<Delegate, Delegate>();
         private static readonly Dictionary<LabEvent, List<Delegate>> Wrapped = new Dictionary<LabEvent, List<Delegate>>();
+        private static readonly object Sync = new object();
 
         private const string SelfTestName = "Hotspot self test";
 
@@ -60,23 +61,33 @@ namespace Hotspot.Probes
             if (_harmonyId != null)
                 new Harmony(_harmonyId).UnpatchAll(_harmonyId);
 
-            foreach (KeyValuePair<LabEvent, List<Delegate>> pair in Wrapped)
+            lock (Sync)
             {
-                foreach (List<Delegate> list in Lists(pair.Key))
+                foreach (KeyValuePair<LabEvent, List<Delegate>> pair in Wrapped)
                 {
-                    for (int i = 0; i < list.Count; i++)
+                    foreach (List<Delegate> list in Lists(pair.Key))
                     {
-                        if (OriginalOf.TryGetValue(list[i], out Delegate original))
-                            list[i] = original;
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            if (list[i] != null && OriginalOf.TryGetValue(list[i], out Delegate original))
+                                list[i] = original;
+                        }
                     }
                 }
-            }
 
-            Wrapped.Clear();
-            OriginalOf.Clear();
+                Wrapped.Clear();
+                OriginalOf.Clear();
+            }
         }
 
-        public static int HandlerCount => OriginalOf.Count;
+        public static int HandlerCount
+        {
+            get
+            {
+                lock (Sync)
+                    return OriginalOf.Count;
+            }
+        }
 
         private static void FindEvents()
         {
@@ -106,10 +117,13 @@ namespace Hotspot.Probes
 
             test += handler;
             test.Invoke(EventArgs.Empty);
-            bool wrapped = Wrapped.ContainsKey(test);
+            bool wrapped;
+            lock (Sync)
+                wrapped = Wrapped.ContainsKey(test);
             test -= handler;
             test.Invoke(EventArgs.Empty);
-            Wrapped.Remove(test);
+            lock (Sync)
+                Wrapped.Remove(test);
             Names.Remove(test);
             Profiler.Drop(p => p.What.StartsWith(SelfTestName, StringComparison.Ordinal));
 
@@ -122,12 +136,15 @@ namespace Hotspot.Probes
 
         private static void WrapExisting(LabEvent labEvent)
         {
-            foreach (List<Delegate> list in Lists(labEvent))
+            lock (Sync)
             {
-                for (int i = 0; i < list.Count; i++)
+                foreach (List<Delegate> list in Lists(labEvent))
                 {
-                    if (!OriginalOf.ContainsKey(list[i]))
-                        list[i] = Wrap(labEvent, list[i]);
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        if (list[i] != null && !OriginalOf.ContainsKey(list[i]))
+                            list[i] = Wrap(labEvent, list[i]);
+                    }
                 }
             }
         }
@@ -179,7 +196,7 @@ namespace Hotspot.Probes
         {
             return ev =>
             {
-                long heap = GC.GetTotalMemory(false);
+                long alloc = Alloc.Mark();
                 long start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -191,7 +208,7 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    probe.Add(Stopwatch.GetTimestamp() - start, heap);
+                    probe.Add(Stopwatch.GetTimestamp() - start, alloc);
                 }
             };
         }
@@ -200,7 +217,7 @@ namespace Hotspot.Probes
         {
             return () =>
             {
-                long heap = GC.GetTotalMemory(false);
+                long alloc = Alloc.Mark();
                 long start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -212,7 +229,7 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    probe.Add(Stopwatch.GetTimestamp() - start, heap);
+                    probe.Add(Stopwatch.GetTimestamp() - start, alloc);
                 }
             };
         }
@@ -221,40 +238,52 @@ namespace Hotspot.Probes
         private static void Fail(Delegate handler, Probe probe, Exception e)
         {
             probe.Errors++;
-            ServerConsole.AddLog("[ERROR] [LabApi] " + LabEvent.FormatErrorMessage(handler, e), ConsoleColor.Red);
+            LabApi.Features.Console.Logger.Raw("[ERROR] [LabApi] " + LabEvent.FormatErrorMessage(handler, e), ConsoleColor.Red);
         }
 
         private static void AddPrefix(LabEvent __instance, ref Delegate handler)
         {
-            if (_running && !OriginalOf.ContainsKey(handler))
-                handler = Wrap(__instance, handler);
+            if (!_running || handler == null)
+                return;
+
+            lock (Sync)
+            {
+                if (_running && !OriginalOf.ContainsKey(handler))
+                    handler = Wrap(__instance, handler);
+            }
         }
 
         private static bool RemovePrefix(LabEvent __instance, Delegate handler)
         {
-            if (!_running || OriginalOf.ContainsKey(handler) || !Wrapped.TryGetValue(__instance, out List<Delegate> wrappers))
+            if (!_running || handler == null)
                 return true;
 
-            // Delegates compare by target and method, so a fresh delegate for the same
-            // method still finds its wrapper.
-            for (int i = 0; i < wrappers.Count; i++)
+            lock (Sync)
             {
-                Delegate wrapper = wrappers[i];
-                if (!OriginalOf[wrapper].Equals(handler))
-                    continue;
+                if (!_running || OriginalOf.ContainsKey(handler) || !Wrapped.TryGetValue(__instance, out List<Delegate> wrappers))
+                    return true;
 
-                foreach (List<Delegate> list in Lists(__instance))
+                // Delegates compare by target and method, so a fresh delegate for the same
+                // method still finds its wrapper.
+                for (int i = 0; i < wrappers.Count; i++)
                 {
-                    if (list.Remove(wrapper))
-                        break;
+                    Delegate wrapper = wrappers[i];
+                    if (!OriginalOf[wrapper].Equals(handler))
+                        continue;
+
+                    foreach (List<Delegate> list in Lists(__instance))
+                    {
+                        if (list.Remove(wrapper))
+                            break;
+                    }
+
+                    wrappers.RemoveAt(i);
+                    OriginalOf.Remove(wrapper);
+                    return false;
                 }
 
-                wrappers.RemoveAt(i);
-                OriginalOf.Remove(wrapper);
-                return false;
+                return true;
             }
-
-            return true;
         }
     }
 }

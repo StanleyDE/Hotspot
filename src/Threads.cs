@@ -10,28 +10,37 @@ namespace Hotspot
     // puts the managed thread name (cut to 15 characters). Windows doesn't give names out.
     internal static class Threads
     {
+        private static readonly object Sync = new object();
         private static Dictionary<int, double> _lastCpu = new Dictionary<int, double>();
         private static DateTime _lastAt = DateTime.UtcNow;
 
         public static List<string> Sample(int max)
         {
-            Dictionary<int, (string Name, double CpuMs)> now = File.Exists("/proc/self/stat") ? ReadProc() : ReadProcess();
-            DateTime at = DateTime.UtcNow;
-            double wallMs = Math.Max((at - _lastAt).TotalMilliseconds, 1);
-
             List<(int Id, string Name, double Percent, double CpuMs)> rows = new List<(int, string, double, double)>();
-            foreach (KeyValuePair<int, (string Name, double CpuMs)> pair in now)
-            {
-                double before = _lastCpu.TryGetValue(pair.Key, out double b) ? b : 0;
-                rows.Add((pair.Key, pair.Value.Name, (pair.Value.CpuMs - before) / wallMs * 100, pair.Value.CpuMs));
-            }
+            int count;
+            double wallMs;
 
-            _lastCpu = now.ToDictionary(p => p.Key, p => p.Value.CpuMs);
-            _lastAt = at;
+            lock (Sync)
+            {
+                Dictionary<int, (string Name, double CpuMs)> now = File.Exists("/proc/self/stat") ? ReadProc() : ReadProcess();
+                DateTime at = DateTime.UtcNow;
+                count = now.Count;
+                wallMs = Math.Max((at - _lastAt).TotalMilliseconds, 1);
+
+                foreach (KeyValuePair<int, (string Name, double CpuMs)> pair in now)
+                {
+                    double before = _lastCpu.TryGetValue(pair.Key, out double b) ? b : 0;
+                    double delta = Math.Max(0, pair.Value.CpuMs - before);
+                    rows.Add((pair.Key, pair.Value.Name, delta / wallMs * 100, pair.Value.CpuMs));
+                }
+
+                _lastCpu = now.ToDictionary(p => p.Key, p => p.Value.CpuMs);
+                _lastAt = at;
+            }
 
             List<string> lines = new List<string>
             {
-                $"{now.Count} threads, CPU over the last {wallMs / 1000:0.#} s (100% = one full core):",
+                $"{count} threads, CPU over the last {wallMs / 1000:0.#} s (100% = one full core):",
             };
 
             foreach (var row in rows.OrderByDescending(r => r.Percent).ThenByDescending(r => r.CpuMs).Take(max))

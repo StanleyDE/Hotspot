@@ -17,6 +17,8 @@ namespace Hotspot
 
         public static bool Running { get; private set; }
 
+        public static bool HasData => Seen.Count > 0;
+
         // The stop timer belongs to one recording. A new recording kills it, otherwise
         // the old timer would end the new recording early.
         private static MEC.CoroutineHandle _stopTimer;

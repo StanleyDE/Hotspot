@@ -8,7 +8,9 @@ using LabApi.Features.Console;
 using LabApi.Loader;
 using LabApi.Loader.Features.Plugins;
 using LabApi.Loader.Features.Plugins.Enums;
+using RoundRestarting;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Logger = LabApi.Features.Console.Logger;
 
 namespace Hotspot
@@ -27,7 +29,7 @@ namespace Hotspot
 
         public override string Author => "StanleyDE";
 
-        public override Version Version => new Version(1, 0, 0);
+        public override Version Version => new Version(1, 0, 1);
 
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 
@@ -64,6 +66,9 @@ namespace Hotspot
             UnityEngine.Object.DontDestroyOnLoad(_clock);
             _clock.AddComponent<FrameClock>().Config = Config;
 
+            Frames.Restarting = SceneManager.GetActiveScene().name != "Facility";
+            RoundRestart.OnRestartTriggered += OnRestartTriggered;
+            ServerEvents.RoundRestarted += OnRoundRestarted;
             ServerEvents.RoundEnded += OnRoundEnded;
             ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
             Profiler.Reset();
@@ -73,8 +78,11 @@ namespace Hotspot
         public override void Disable()
         {
             Instance = null;
+            RoundRestart.OnRestartTriggered -= OnRestartTriggered;
+            ServerEvents.RoundRestarted -= OnRoundRestarted;
             ServerEvents.RoundEnded -= OnRoundEnded;
             ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
+            Frames.Restarting = false;
 
             if (_clock != null)
                 UnityEngine.Object.Destroy(_clock);
@@ -88,9 +96,16 @@ namespace Hotspot
             _clock = null;
         }
 
+        private void OnRestartTriggered() => Frames.Restarting = true;
+
+        private void OnRoundRestarted() => Frames.Restarting = true;
+
         // By the first lobby every plugin is enabled and has added its patches.
         private void OnWaitingForPlayers()
         {
+            Frames.Restarting = false;
+            Owners.Forget();
+
             if (!Config.DeepTimingOnStart || MethodProbe.Count > 0)
                 return;
 
@@ -103,14 +118,7 @@ namespace Hotspot
             if (!Config.ReportOnRoundEnd)
                 return;
 
-            try
-            {
-                Logger.Info("Round report written to " + Report.WriteFile(ReportFolder));
-            }
-            catch (IOException e)
-            {
-                Logger.Warn("Couldn't write the round report: " + e.Message);
-            }
+            Report.WriteInBackground(ReportFolder, "Round report");
         }
 
         private static bool TryStart(string name, Action enable, Action undo)

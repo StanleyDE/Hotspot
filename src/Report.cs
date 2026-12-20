@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using HarmonyLib;
 using Hotspot.Probes;
 using LabApi.Features.Wrappers;
@@ -13,6 +15,58 @@ namespace Hotspot
 {
     internal static class Report
     {
+        internal sealed class ProbeSnapshot
+        {
+            public string Owner;
+            public string What;
+            public long Calls;
+            public double TotalMs;
+            public double MaxMs;
+            public long HeapBytes;
+            public long Errors;
+            public long OffThreadCalls;
+        }
+
+        internal sealed class SpikeSnapshot
+        {
+            public DateTime At;
+            public double FrameMs;
+            public double MeasuredMs;
+            public double BudgetMs;
+            public int Players;
+            public bool Gc;
+            public long AllocatedBytes;
+            public List<string> Top = new List<string>();
+        }
+
+        internal sealed class Snapshot
+        {
+            public DateTime At;
+            public string GameVersion;
+            public string LabApiVersion;
+            public double Seconds;
+            public int Players;
+            public int TargetFrameRate;
+            public int FramesFilled;
+            public double AvgMs;
+            public double P95Ms;
+            public double P99Ms;
+            public double WorstMs;
+            public long SlowFrames;
+            public long AllocatedBytes;
+            public long ManagedMemoryBytes;
+            public int GcCollections;
+            public double GcPerMinute;
+            public int EventHandlers;
+            public int TimedMethods;
+            public List<ProbeSnapshot> Probes = new List<ProbeSnapshot>();
+            public List<SpikeSnapshot> Spikes = new List<SpikeSnapshot>();
+            public List<KeyValuePair<string, List<string>>> Patches = new List<KeyValuePair<string, List<string>>>();
+        }
+
+        private static readonly ConcurrentQueue<string> Finished = new ConcurrentQueue<string>();
+
+        public static bool TryTakeMessage(out string message) => Finished.TryDequeue(out message);
         public static string Status()
         {
             double avg = Frames.RecentAverage();
@@ -130,7 +184,9 @@ namespace Hotspot
 
         // Which plugin patches which game method. Patches on methods that run every frame
         // are the usual suspects when the time isn't in events or coroutines.
-        public static string Patches(string filter)
+        public static string Patches(string filter) => FormatPatches(CollectPatches(), filter);
+
+        private static List<KeyValuePair<string, List<string>>> CollectPatches()
         {
             Dictionary<string, List<string>> byOwner = new Dictionary<string, List<string>>();
             foreach (MethodBase method in Harmony.GetAllPatchedMethods())
@@ -152,8 +208,13 @@ namespace Hotspot
                 }
             }
 
+            return byOwner.OrderByDescending(p => p.Value.Count).ToList();
+        }
+
+        private static string FormatPatches(List<KeyValuePair<string, List<string>>> byOwner, string filter)
+        {
             StringBuilder sb = new StringBuilder();
-            foreach (KeyValuePair<string, List<string>> pair in byOwner.OrderByDescending(p => p.Value.Count))
+            foreach (KeyValuePair<string, List<string>> pair in byOwner)
             {
                 if (!string.IsNullOrEmpty(filter) && pair.Key.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
@@ -177,28 +238,216 @@ namespace Hotspot
             return "finalizer";
         }
 
-        public static string WriteFile(DirectoryInfo folder)
+        public static void WriteInBackground(DirectoryInfo folder, string label = "Report")
         {
+            WriteInBackground(folder, Capture(), label);
+        }
+
+        internal static void WriteInBackground(DirectoryInfo folder, Snapshot snapshot, string label = "Report")
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string path = Write(folder, snapshot, Threads.Sample(40));
+                    Finished.Enqueue($"{label} written to {path}");
+                }
+                catch (Exception e)
+                {
+                    Finished.Enqueue($"[error] Couldn't write the {label.ToLowerInvariant()}: {e.Message}");
+                }
+            });
+        }
+
+        internal static Snapshot Capture()
+        {
+            Snapshot snapshot = new Snapshot
+            {
+                At = DateTime.Now,
+                GameVersion = GameCore.Version.VersionString,
+                LabApiVersion = LabApi.Features.LabApiProperties.CurrentVersion.ToString(),
+                Seconds = Profiler.Seconds,
+                Players = Player.Count,
+                TargetFrameRate = Application.targetFrameRate,
+                FramesFilled = Frames.Filled,
+                AvgMs = Frames.RecentAverage(),
+                P95Ms = Frames.RecentPercentile(0.95),
+                P99Ms = Frames.RecentPercentile(0.99),
+                WorstMs = Frames.WorstMs,
+                SlowFrames = Frames.Slow,
+                AllocatedBytes = Frames.AllocatedBytes,
+                ManagedMemoryBytes = GC.GetTotalMemory(false),
+                GcCollections = GC.CollectionCount(0),
+                GcPerMinute = GcPerMinute(),
+                EventHandlers = EventProbe.HandlerCount,
+                TimedMethods = MethodProbe.Count,
+                Patches = CollectPatches(),
+            };
+
+            foreach (Probe p in Profiler.All)
+            {
+                snapshot.Probes.Add(new ProbeSnapshot
+                {
+                    Owner = p.Owner,
+                    What = p.What,
+                    Calls = p.Calls,
+                    TotalMs = p.TotalMs,
+                    MaxMs = p.MaxMs,
+                    HeapBytes = p.HeapBytes,
+                    Errors = p.Errors,
+                    OffThreadCalls = p.OffThreadCalls,
+                });
+            }
+
+            foreach (Spike s in Spikes.Newest)
+            {
+                snapshot.Spikes.Add(new SpikeSnapshot
+                {
+                    At = s.At,
+                    FrameMs = s.FrameMs,
+                    MeasuredMs = s.MeasuredMs,
+                    BudgetMs = s.BudgetMs,
+                    Players = s.Players,
+                    Gc = s.Gc,
+                    AllocatedBytes = s.AllocatedBytes,
+                    Top = new List<string>(s.Top),
+                });
+            }
+
+            return snapshot;
+        }
+
+        internal static string Write(DirectoryInfo folder, Snapshot snapshot, IEnumerable<string> threads)
+        {
+            string text = Format(snapshot, threads);
+            folder.Create();
+            string path = Path.Combine(folder.FullName, $"report-{snapshot.At:yyyy-MM-dd-HHmmss}.txt");
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        internal static string Format(Snapshot snapshot, IEnumerable<string> threads)
+        {
+            double seconds = Math.Max(snapshot.Seconds, 0.001);
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine($"Hotspot report, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            sb.AppendLine($"Game {GameCore.Version.VersionString}, LabAPI {LabApi.Features.LabApiProperties.CurrentVersion}");
+            sb.AppendLine($"Hotspot report, {snapshot.At:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"Game {snapshot.GameVersion}, LabAPI {snapshot.LabApiVersion}");
             sb.AppendLine();
-            sb.AppendLine(Status());
+            sb.AppendLine(FormatStatus(snapshot, seconds));
             sb.AppendLine();
-            sb.AppendLine(Top(50, null));
+            sb.AppendLine(FormatTop(snapshot.Probes, seconds, 50));
             sb.AppendLine();
             sb.AppendLine("Spikes, newest first:");
-            sb.AppendLine(SpikeList(int.MaxValue));
+            sb.AppendLine(FormatSpikes(snapshot.Spikes));
             sb.AppendLine();
             sb.AppendLine("Harmony patches:");
-            sb.AppendLine(Patches(null));
+            sb.AppendLine(FormatPatches(snapshot.Patches, null));
             sb.AppendLine();
-            sb.AppendLine(string.Join(Environment.NewLine, Threads.Sample(40)));
+            sb.AppendLine(string.Join(Environment.NewLine, threads));
+            return sb.ToString();
+        }
 
-            folder.Create();
-            string path = Path.Combine(folder.FullName, $"report-{DateTime.Now:yyyy-MM-dd-HHmmss}.txt");
-            File.WriteAllText(path, sb.ToString());
-            return path;
+        private static string FormatStatus(Snapshot snapshot, double seconds)
+        {
+            double tps = snapshot.AvgMs > 0 ? 1000 / snapshot.AvgMs : 0;
+            StringBuilder sb = new StringBuilder();
+
+            sb.AppendLine(Verdict(snapshot, tps));
+            sb.AppendLine();
+            sb.AppendLine($"Measuring for {Duration(seconds)}. {snapshot.Players} players.");
+            sb.AppendLine($"Tick rate {tps:0.0} of {snapshot.TargetFrameRate} ({snapshot.FramesFilled} frames in the last minute)");
+            sb.AppendLine($"Frame time avg {snapshot.AvgMs:0.00} ms, p95 {snapshot.P95Ms:0.00} ms, p99 {snapshot.P99Ms:0.00} ms, worst ever {snapshot.WorstMs:0} ms");
+            sb.AppendLine($"Spikes over the threshold: {snapshot.SlowFrames}");
+            sb.AppendLine($"Managed memory {snapshot.ManagedMemoryBytes / (1024 * 1024)} MB, {snapshot.GcCollections} garbage collections since start");
+            sb.AppendLine($"Heap grows by about {snapshot.AllocatedBytes / seconds / 1024:0} KB/s, {snapshot.GcPerMinute:0.#} collections per minute");
+            sb.AppendLine($"Watching {snapshot.EventHandlers} event handlers{(snapshot.TimedMethods > 0 ? $" and {snapshot.TimedMethods} methods" : string.Empty)}");
+
+            List<KeyValuePair<string, double>> owners = snapshot.Probes
+                .GroupBy(p => p.Owner)
+                .Select(g => new KeyValuePair<string, double>(g.Key, g.Sum(p => p.TotalMs) / seconds))
+                .OrderByDescending(p => p.Value)
+                .ToList();
+            if (owners.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Main thread time per second, by plugin:");
+                foreach (KeyValuePair<string, double> owner in owners.Take(8))
+                    sb.AppendLine($"  {owner.Value,7:0.00} ms/s  {owner.Key}");
+            }
+
+            List<ProbeSnapshot> heaviest = snapshot.Probes.Where(p => p.Calls > 0).OrderByDescending(p => p.TotalMs).Take(3).ToList();
+            if (heaviest.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Heaviest single things:");
+                foreach (ProbeSnapshot p in heaviest)
+                    sb.AppendLine($"  {p.TotalMs / seconds,7:0.00} ms/s, max {p.MaxMs:0.0} ms  {p.Owner}  {p.What}");
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("More: hotspot spikes, hotspot top, hotspot help");
+
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string Verdict(Snapshot snapshot, double tps)
+        {
+            int target = snapshot.TargetFrameRate;
+            SpikeSnapshot last = snapshot.Spikes.FirstOrDefault();
+            string culprit = last != null && last.Top.Count > 0 ? Culprit(last.Top[0]) : null;
+
+            if (snapshot.FramesFilled >= 60 && target > 0 && tps < target * 0.95)
+                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (culprit != null ? $" The last slow frame was mostly {culprit}." : string.Empty);
+
+            if (last != null && (snapshot.At - last.At).TotalMinutes < 5)
+                return $"Stuttering: {snapshot.SlowFrames} slow frame{(snapshot.SlowFrames == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms)." + (culprit != null ? $" Mostly {culprit}." : " Nothing Hotspot times ran in it, see 'hotspot spikes'.");
+
+            return "Running smoothly.";
+        }
+
+        private static string FormatTop(List<ProbeSnapshot> probes, double seconds, int count)
+        {
+            List<ProbeSnapshot> list = probes
+                .Where(p => p.Calls > 0 || p.OffThreadCalls > 0)
+                .OrderByDescending(p => p.TotalMs)
+                .Take(count)
+                .ToList();
+            if (list.Count == 0)
+                return "Nothing measured yet.";
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine($"Most expensive over {Duration(seconds)}:");
+            sb.AppendLine("   ms/s    avg us   max ms     calls    KB/s  plugin / what");
+            foreach (ProbeSnapshot p in list)
+            {
+                double avg = p.Calls > 0 ? p.TotalMs * 1000 / p.Calls : 0;
+                sb.Append($"{p.TotalMs / seconds,7:0.00} {avg,9:0.0} {p.MaxMs,8:0.0} {p.Calls,9} {p.HeapBytes / seconds / 1024,7:0}  {p.Owner}  {p.What}");
+                if (p.Errors > 0)
+                    sb.Append($"  [{p.Errors} errors]");
+                if (p.OffThreadCalls > 0)
+                    sb.Append($"  [{p.OffThreadCalls} calls off the main thread]");
+                sb.AppendLine();
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string FormatSpikes(List<SpikeSnapshot> spikes)
+        {
+            if (spikes.Count == 0)
+                return "No spikes yet.";
+
+            StringBuilder sb = new StringBuilder();
+            foreach (SpikeSnapshot spike in spikes)
+            {
+                double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+                sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
+                foreach (string line in spike.Top)
+                    sb.AppendLine("    " + line);
+                sb.AppendLine($"    {unmeasured:0.0} ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)");
+            }
+
+            return sb.ToString().TrimEnd();
         }
 
         public static string Duration(double seconds)

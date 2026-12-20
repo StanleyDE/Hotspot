@@ -25,7 +25,7 @@ namespace Hotspot
             "hotspot deep patches    also time every Harmony patch method (adds a moment of lag while patching)\n" +
             "hotspot deep components also time Update methods of plugin components\n" +
             "hotspot deep off        stop the deep timing\n" +
-            "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30)\n" +
+            "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30), or show the last capture\n" +
             "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
             "hotspot report          writes all of the above to a file\n" +
             "hotspot reset           starts measuring from zero";
@@ -76,8 +76,16 @@ namespace Hotspot
                 case "net":
                     if (arguments.Count > 1 && int.TryParse(arguments.At(1), out int seconds) && seconds > 0)
                     {
-                        NetworkCapture.Start(Math.Min(seconds, 600));
-                        response = $"Recording outgoing traffic for {Math.Min(seconds, 600)} s. Run 'hotspot network' afterwards.";
+                        int clamped = Math.Min(seconds, 600);
+                        NetworkCapture.Start(clamped);
+                        response = $"Recording outgoing traffic for {clamped} s. Run 'hotspot network' afterwards.";
+                        return true;
+                    }
+
+                    if (!NetworkCapture.Running && !NetworkCapture.HasData)
+                    {
+                        NetworkCapture.Start(30);
+                        response = "Recording outgoing traffic for 30 s. Run 'hotspot network' afterwards.";
                         return true;
                     }
 
@@ -93,7 +101,8 @@ namespace Hotspot
                 }
 
                 case "report":
-                    response = "Written to " + Report.WriteFile(plugin.ReportFolder);
+                    Report.WriteInBackground(plugin.ReportFolder);
+                    response = "Writing report in the background. The file path shows up in the server console when it's done.";
                     return true;
 
                 case "reset":

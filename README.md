@@ -81,7 +81,7 @@ Everything works from the Remote Admin console and the server console. Staff nee
 | `hotspot deep patches` | Also time every Harmony patch method on the server |
 | `hotspot deep components` | Also time `Update`, `LateUpdate` and `FixedUpdate` of components that plugins add |
 | `hotspot deep off` | Stop the deep timing |
-| `hotspot network [s]` | Record outgoing network traffic per message type for `s` seconds, then show it |
+| `hotspot network [s]` | Record outgoing network traffic per message type for `s` seconds (default 30), or show the current or last capture |
 | `hotspot trace [s]` | Record every timed call for `s` seconds into a file you can open in [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app) |
 | `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it |
@@ -95,8 +95,8 @@ Everything works from the Remote Admin console and the server console. Staff nee
 - **Events.** Every handler on a LabAPI event is wrapped in a timer, including the ones that subscribed before Hotspot loaded. Unsubscribing still works as before. If a handler throws, LabAPI's error line is written as usual and names the plugin that threw; the stack trace gets one extra line from Hotspot's wrapper.
 - **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC. Coroutines wrapped in `CancelWith` or `PauseWith` are charged to the plugin that wrote the coroutine.
 - **Deep timing.** Harmony prefixes, postfixes and finalizers, and the update methods of plugin components, get a small timing patch of their own. Transpilers change the game's code directly and can't be timed apart from it.
-- **Memory.** Hotspot reads the managed heap size before and after each timed call. Mono under Unity doesn't report per-thread allocations, so this is the closest number there is. It counts what the heap grew by, which is a little more than the code asked for, because the GC rounds every object up. The heap is shared by the whole process, so allocations on other threads during the call count too, and a collection in the middle of a call hides what it allocated. Treat the numbers as an approximation that finds the big allocators.
-- **Frames.** A component measures the real time between two frames. Anything over `spike_threshold_ms` is kept with the five heaviest things that ran in it, the player count, how much the heap grew and whether a collection ran.
+- **Memory.** Hotspot reads per-thread allocations when the runtime supports it and falls back to managed heap growth when it doesn't (Mono under Unity). Heap growth counts what the heap grew by, which is a little more than the code asked for because the GC rounds every object up; allocations on other threads count too, and a collection mid-call hides what was allocated. Treat it as an approximation that finds the big allocators.
+- **Frames.** A component measures the real time between two frames, skipping idle mode, round restarts and a couple of transition frames right after them. Anything over `spike_threshold_ms` is kept with the five heaviest things that ran in it, the player count, how much the heap grew and whether a collection ran.
 - **Network.** Mirror reports every outgoing message to whoever listens. RPCs are shown by their method name.
 - **Wrong thread.** LabAPI and the game aren't thread safe. If an event fires from a background thread, Hotspot doesn't time it but counts it, and `hotspot top` marks the handler with `calls off the main thread`.
 - **Threads.** On Linux the list comes from `/proc`, with thread names. On Windows you only get ids.
@@ -118,7 +118,7 @@ Things that do cost something, only when you ask for them:
 
 - `hotspot deep patches` freezes the server for a few milliseconds per patch method while it patches. On a server with hundreds of patches, do it when nobody is playing, or set `deep_timing_on_start`.
 - `hotspot network` makes Mirror box every outgoing message, which adds garbage. That's why it stops by itself.
-- `hotspot report` builds everything on the main thread and caused a 57 ms frame on the test server.
+- `hotspot report` takes a quick snapshot on the main thread, then samples threads, formats and writes the file on a background thread. The path shows up in the server console once it's done.
 - A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. The file is written on a background thread when the recording ends; the path shows up in the server console once it's done.
 
 Times of nested calls add up twice in `ms/s` per plugin: a patch that runs inside an event handler counts for both.
@@ -141,7 +141,7 @@ Download the zip from the releases page and unpack it into your server's `LabAPI
 That puts `Hotspot.dll` in `plugins/global` and `0Harmony.dll` in `dependencies/global`. If you already have `0Harmony.dll` 2.4.3 or newer there, keep yours. Restart the server and look for this line:
 
 ```
-Successfully enabled 'Hotspot', Version: 1.0.0
+Successfully enabled 'Hotspot', Version: 1.0.1
 ```
 
 Give your staff the permission in `LabAPI/configs/permissions.yml`:
