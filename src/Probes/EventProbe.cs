@@ -134,13 +134,26 @@ namespace Hotspot.Probes
 
         private static Delegate Wrap(LabEvent labEvent, Delegate handler)
         {
+            // A plugin's own subclass of LabEvent<T> isn't generic itself, so look for T along
+            // the base types. A handler of a shape we don't know stays as it is, unmeasured.
+            Type argument = EventArgument(labEvent.GetType());
+            if (argument == null && !(handler is LabEventHandler))
+                return handler;
+
             string eventName = Names.TryGetValue(labEvent, out string name) ? name : "custom event";
             Probe probe = Profiler.Get(ProbeKind.Event, Owners.Of(handler.Method), eventName + " -> " + Owners.Describe(handler.Method));
 
-            Type type = labEvent.GetType();
-            Delegate wrapper = type.IsGenericType
-                ? (Delegate)MakeGeneric.MakeGenericMethod(type.GetGenericArguments()[0]).Invoke(null, new object[] { handler, probe })
-                : MakeNoArgs((LabEventHandler)handler, probe);
+            Delegate wrapper;
+            try
+            {
+                wrapper = argument != null
+                    ? (Delegate)MakeGeneric.MakeGenericMethod(argument).Invoke(null, new object[] { handler, probe })
+                    : MakeNoArgs((LabEventHandler)handler, probe);
+            }
+            catch (Exception)
+            {
+                return handler;
+            }
 
             OriginalOf[wrapper] = handler;
             if (!Wrapped.TryGetValue(labEvent, out List<Delegate> wrappers))
@@ -148,6 +161,17 @@ namespace Hotspot.Probes
 
             wrappers.Add(wrapper);
             return wrapper;
+        }
+
+        internal static Type EventArgument(Type type)
+        {
+            for (; type != null; type = type.BaseType)
+            {
+                if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LabEvent<>))
+                    return type.GetGenericArguments()[0];
+            }
+
+            return null;
         }
 
         private static LabEventHandler<T> Make<T>(LabEventHandler<T> handler, Probe probe)

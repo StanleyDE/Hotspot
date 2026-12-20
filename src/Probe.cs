@@ -52,23 +52,37 @@ namespace Hotspot
         // thread safe, so anything counted here is a bug in whoever raised the event.
         public long OffThreadCalls;
 
+        // The heap counter covers the whole process, so other threads' allocations count too
+        // and a collection during the call hides some. Good enough to spot the big allocators.
         public void Add(long ticks, long heapBefore)
         {
+            if (!OnMainThread())
+                return;
+
             long grown = GC.GetTotalMemory(false) - heapBefore;
             if (grown > 0)
                 HeapBytes += grown;
 
-            Add(ticks);
+            Count(ticks);
         }
 
         public void Add(long ticks)
         {
-            if (Thread.CurrentThread.ManagedThreadId != Profiler.MainThreadId)
-            {
-                Interlocked.Increment(ref OffThreadCalls);
-                return;
-            }
+            if (OnMainThread())
+                Count(ticks);
+        }
 
+        private bool OnMainThread()
+        {
+            if (Thread.CurrentThread.ManagedThreadId == Profiler.MainThreadId)
+                return true;
+
+            Interlocked.Increment(ref OffThreadCalls);
+            return false;
+        }
+
+        private void Count(long ticks)
+        {
             Calls++;
             Ticks += ticks;
             if (ticks > MaxTicks)

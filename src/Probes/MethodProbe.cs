@@ -16,7 +16,9 @@ namespace Hotspot.Probes
     {
         private const string HarmonyId = "hotspot.methods";
 
-        private static readonly Dictionary<MethodBase, Probe> Timed = new Dictionary<MethodBase, Probe>();
+        // Patched methods can run on any thread, so the finalizer reads a snapshot that is only
+        // ever replaced, never changed in place.
+        private static Dictionary<MethodBase, Probe> Timed = new Dictionary<MethodBase, Probe>();
         private static readonly string[] UnityLoops = { "Update", "LateUpdate", "FixedUpdate" };
 
         public static int Count => Timed.Count;
@@ -70,7 +72,7 @@ namespace Hotspot.Probes
         public static void Stop()
         {
             new Harmony(HarmonyId).UnpatchAll(HarmonyId);
-            Timed.Clear();
+            Timed = new Dictionary<MethodBase, Probe>();
         }
 
         private static void Add(List<(MethodBase, string)> wanted, IEnumerable<HarmonyLib.Patch> patches, string kind, string target)
@@ -99,7 +101,9 @@ namespace Hotspot.Probes
                 if (Timed.ContainsKey(method))
                     continue;
 
-                Timed[method] = Profiler.Get(ProbeKind.Method, Owners.Of(method.DeclaringType), what);
+                // Publish before patching: the patched method may run on another thread at once.
+                Probe probe = Profiler.Get(ProbeKind.Method, Owners.Of(method.DeclaringType), what);
+                Timed = new Dictionary<MethodBase, Probe>(Timed) { [method] = probe };
                 try
                 {
                     harmony.Patch(method, prefix: before, finalizer: after);
@@ -107,7 +111,10 @@ namespace Hotspot.Probes
                 }
                 catch (Exception)
                 {
-                    Timed.Remove(method);
+                    Dictionary<MethodBase, Probe> without = new Dictionary<MethodBase, Probe>(Timed);
+                    without.Remove(method);
+                    Timed = without;
+                    Profiler.Drop(p => ReferenceEquals(p, probe) && p.Calls == 0);
                     failed++;
                 }
             }
@@ -131,6 +138,10 @@ namespace Hotspot.Probes
 
         private static void After((long Ticks, long Heap) __state, MethodBase __originalMethod)
         {
+            // An earlier prefix threw, so ours never ran and the state is empty.
+            if (__state.Ticks == 0)
+                return;
+
             long ticks = Stopwatch.GetTimestamp() - __state.Ticks;
             if (Timed.TryGetValue(__originalMethod, out Probe probe))
                 probe.Add(ticks, __state.Heap);
