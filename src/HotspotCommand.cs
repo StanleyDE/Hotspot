@@ -22,6 +22,11 @@ namespace Hotspot
             "hotspot spikes [n]      the slowest recent frames and what ran in them\n" +
             "hotspot patches [name]  Harmony patches per plugin\n" +
             "hotspot threads         CPU use per thread since the last call\n" +
+            "hotspot deep patches    also time every Harmony patch method (adds a moment of lag while patching)\n" +
+            "hotspot deep components also time Update methods of plugin components\n" +
+            "hotspot deep off        stop the deep timing\n" +
+            "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30)\n" +
+            "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
             "hotspot report          writes all of the above to a file\n" +
             "hotspot reset           starts measuring from zero";
 
@@ -63,6 +68,31 @@ namespace Hotspot
                     response = string.Join("\n", Threads.Sample(Number(arguments, 1, 15)));
                     return true;
 
+                case "deep":
+                    response = Deep(arguments.Count > 1 ? arguments.At(1).ToLowerInvariant() : string.Empty);
+                    return response != Help;
+
+                case "network":
+                case "net":
+                    if (arguments.Count > 1 && int.TryParse(arguments.At(1), out int seconds) && seconds > 0)
+                    {
+                        NetworkCapture.Start();
+                        MEC.Timing.CallDelayed(Math.Min(seconds, 600), NetworkCapture.Stop);
+                        response = $"Recording outgoing traffic for {Math.Min(seconds, 600)} s. Run 'hotspot network' afterwards.";
+                        return true;
+                    }
+
+                    response = NetworkCapture.Summary(20);
+                    return true;
+
+                case "trace":
+                {
+                    int traceSeconds = Math.Min(Number(arguments, 1, 10), 60);
+                    Trace.Start(traceSeconds);
+                    response = $"Recording a trace for {traceSeconds} s. The file path shows up in the server console when it's done.";
+                    return true;
+                }
+
                 case "report":
                     response = "Written to " + Report.WriteFile(plugin.ReportFolder);
                     return true;
@@ -75,6 +105,22 @@ namespace Hotspot
                 default:
                     response = Help;
                     return sub == "help";
+            }
+        }
+
+        private static string Deep(string what)
+        {
+            switch (what)
+            {
+                case "patches":
+                    return Probes.MethodProbe.TimePatches();
+                case "components":
+                    return Probes.MethodProbe.TimeComponents();
+                case "off":
+                    Probes.MethodProbe.Stop();
+                    return "Deep timing is off.";
+                default:
+                    return Help;
             }
         }
 
