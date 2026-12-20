@@ -33,18 +33,26 @@ namespace HotspotLab
         public override string Name => "HotspotLab";
         public override string Description => "Hotspot test plugin";
         public override string Author => "StanleyDE";
-        public override Version Version => new Version(1, 0, 0);
+        public override Version Version => new Version(1, 1, 0);
         public override Version RequiredApiVersion => new Version(2, 0, 0);
+
+        private Harmony _nested;
 
         public override void Enable()
         {
             Instance = this;
             ServerEvents.CommandExecuted += OnCommandExecuted;
             ServerEvents.WaitingForPlayers += OnWaiting;
+
+            // Patched from the start so 'hotspot deep patches' finds it.
+            _nested = new Harmony("hotspotlab.nested");
+            _nested.Patch(AccessTools.DeclaredMethod(typeof(LabTarget), nameof(LabTarget.Work)),
+                prefix: new HarmonyMethod(typeof(LabTarget), nameof(LabTarget.Prefix)));
         }
 
         public override void Disable()
         {
+            _nested?.UnpatchAll(_nested.Id);
             Stop();
             ServerEvents.CommandExecuted -= OnCommandExecuted;
             ServerEvents.WaitingForPlayers -= OnWaiting;
@@ -158,6 +166,27 @@ namespace HotspotLab
 
             if (ev.CommandName == "hlab" && ev.Arguments.Count > 0 && ev.Arguments.At(0) == "throw")
                 throw new InvalidOperationException("thrown on purpose by HotspotLab");
+
+            if (ev.CommandName == "hlab" && ev.Arguments.Count > 0 && ev.Arguments.At(0) == "nested")
+            {
+                Busy("event nested own", 3);
+                LabTarget.Work();
+            }
+
+            if (ev.CommandName == "hlab" && ev.Arguments.Count > 1 && ev.Arguments.At(0) == "freeze" && int.TryParse(ev.Arguments.At(1), out int seconds))
+                Sleep("event freeze", seconds * 1000);
+        }
+
+        internal static IEnumerator<float> ThrowLater()
+        {
+            yield return Timing.WaitForOneFrame;
+            throw new InvalidOperationException("coroutine thrown on purpose by HotspotLab");
+        }
+
+        internal static IEnumerator<float> Parked()
+        {
+            while (true)
+                yield return Timing.WaitForSeconds(3600f);
         }
 
         private static long _waiting;
@@ -193,6 +222,16 @@ namespace HotspotLab
         }
     }
 
+    public static class LabTarget
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void Work()
+        {
+        }
+
+        public static void Prefix() => LabPlugin.Busy("patch nested", 5);
+    }
+
     public sealed class BusyComponent : MonoBehaviour
     {
         private void Update()
@@ -213,7 +252,7 @@ namespace HotspotLab
     {
         public string Command => "hlab";
         public string[] Aliases => Array.Empty<string>();
-        public string Description => "hhlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | delayed | cancelwith | thread | patchspike | updatespike | truth | clear";
+        public string Description => "hlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | nested | freeze s | throwco | leak [n] | delayed | cancelwith | thread | patchspike | updatespike | truth | clear";
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
@@ -234,6 +273,30 @@ namespace HotspotLab
                 case "slowevent":
                     response = "slow handler runs after this command";
                     return true;
+                case "nested":
+                    response = "handler busy 3 ms, then calls a patched method whose prefix is busy 5 ms";
+                    return true;
+                case "freeze":
+                    response = "the CommandExecuted handler blocks the main thread after this";
+                    return true;
+                case "throwco":
+                    Timing.RunCoroutine(LabPlugin.ThrowLater());
+                    response = "a coroutine throws on its second step";
+                    return true;
+                case "leak":
+                {
+                    int count = (int)Arg(arguments, 1, 100);
+                    LabApi.Features.Wrappers.Player someone = System.Linq.Enumerable.FirstOrDefault(LabApi.Features.Wrappers.Player.List);
+                    Vector3 at = someone != null ? someone.Position + Vector3.up : Vector3.zero;
+                    for (int i = 0; i < count; i++)
+                    {
+                        Timing.RunCoroutine(LabPlugin.Parked());
+                        LabApi.Features.Wrappers.Pickup.Create(InventorySystem.Items.ItemType.Coin, at);
+                    }
+
+                    response = $"{count} parked coroutines and {count} coins";
+                    return true;
+                }
                 case "delayed":
                     Timing.CallDelayed(0.5f, () => LabPlugin.Sleep("CallDelayed slow", 60));
                     response = "delayed call in 0.5 s";

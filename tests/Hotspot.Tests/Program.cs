@@ -17,6 +17,9 @@ namespace Hotspot.Tests
 
         private static int Main()
         {
+            // Expected texts use a decimal point; a German test machine would print a comma.
+            Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+
             Run("ParseStat reads name and CPU time", ParseStat);
             Run("Readable names for lambdas and iterators", ReadableNames);
             Run("Percentiles over the frame window", Percentiles);
@@ -29,6 +32,13 @@ namespace Hotspot.Tests
             Run("Alloc baseline and per-call delta", AllocBaselineAndDelta);
             Run("EventProbe ignores null handlers", EventProbeNullHandlers);
             Run("Report writes on a background thread and queues its path", BackgroundReport);
+            Run("Nested timed calls count once in frame and plugin sums", NestedCalls);
+            Run("Calls off the main thread are counted, not timed", OffThreadCalls);
+            Run("Coroutine steps that throw are counted as errors", CoroutineErrors);
+            Run("Report shows own time and the part spent in nested calls", TopShowsInsideTime);
+            Run("MEC's coroutine lists are found", CoroutineListsFound);
+            Run("Watchdog writes a freeze file with what was running", WatchdogFreeze);
+            Run("Watchdog stays quiet while paused", WatchdogPaused);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
@@ -387,6 +397,194 @@ namespace Hotspot.Tests
                 if (folder.Exists)
                     folder.Delete(true);
             }
+        }
+
+        private static void NestedCalls()
+        {
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            Probe handler = new Probe(ProbeKind.Event, "A", "handler");
+            Probe patch = new Probe(ProbeKind.Method, "B", "patch");
+            Probe inner = new Probe(ProbeKind.Method, "C", "inner");
+
+            long mark = Alloc.Mark();
+            Check(handler.Enter(1), "handler enters");
+            Check(patch.Enter(2), "patch enters");
+            Check(inner.Enter(3), "inner enters");
+            Check(CallStack.Snapshot().Select(o => o.Probe.What).SequenceEqual(new[] { "handler", "patch", "inner" }), "open calls, outermost first");
+            inner.Exit(10, mark);
+            patch.Exit(30, mark);
+            patch.Enter(4);
+            patch.Exit(5, mark);
+            handler.Exit(100, mark);
+
+            Check(CallStack.Depth == 0, "stack empty again");
+            Check(handler.Ticks == 100 && handler.SelfTicks == 65, $"handler whole {handler.Ticks}, own {handler.SelfTicks}");
+            Check(patch.Ticks == 35 && patch.SelfTicks == 25 && patch.Calls == 2, $"patch whole {patch.Ticks}, own {patch.SelfTicks}");
+            Check(inner.SelfTicks == 10, "innermost keeps all its time");
+            Check(handler.FrameTicks + patch.FrameTicks + inner.FrameTicks == 100, "frame sum is the outer call, not more");
+
+            foreach (Probe p in Profiler.Touched)
+            {
+                p.FrameTicks = 0;
+                p.TouchedThisFrame = false;
+            }
+
+            Profiler.Touched.Clear();
+
+            CallStack.Pop(1, 0);
+            Check(CallStack.Depth == 0, "a stray pop doesn't go below zero");
+        }
+
+        private static void OffThreadCalls()
+        {
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            Probe probe = new Probe(ProbeKind.Event, "A", "from a worker");
+            bool entered = true;
+            Thread worker = new Thread(() => entered = probe.Enter(1));
+            worker.Start();
+            worker.Join();
+
+            Check(!entered, "not timed off the main thread");
+            Check(probe.OffThreadCalls == 1 && probe.Calls == 0, "only counted");
+            Check(CallStack.Depth == 0, "main thread stack untouched");
+        }
+
+        private static IEnumerator<float> Throws()
+        {
+            yield return 0f;
+            throw new InvalidOperationException("on purpose");
+        }
+
+        private static void CoroutineErrors()
+        {
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            Probe probe = new Probe(ProbeKind.Coroutine, "A", "Throws");
+            IEnumerator<float> timed = CoroutineProbe.Wrap(Throws(), probe);
+
+            Check(timed.MoveNext(), "first step runs");
+            bool threw = false;
+            try
+            {
+                timed.MoveNext();
+            }
+            catch (InvalidOperationException)
+            {
+                threw = true;
+            }
+
+            Check(threw, "the exception still reaches MEC");
+            Check(probe.Errors == 1 && probe.Calls == 2, $"errors {probe.Errors}, calls {probe.Calls}");
+            Check(CallStack.Depth == 0, "stack empty after the throw");
+            Profiler.Touched.Clear();
+        }
+
+        private static void TopShowsInsideTime()
+        {
+            Report.Snapshot snapshot = new Report.Snapshot
+            {
+                At = new DateTime(2026, 12, 20, 12, 0, 0),
+                Seconds = 10,
+                Live = "5 networked objects, 1 ragdolls, 2 pickups, 0 toys, 7 coroutines",
+                Entities = "Right now:\n       7          coroutines",
+                Probes = new List<Report.ProbeSnapshot>
+                {
+                    new Report.ProbeSnapshot { Owner = "A", What = "handler", Calls = 10, TotalMs = 100, InsideMs = 60 },
+                    new Report.ProbeSnapshot { Owner = "B", What = "patch", Calls = 10, TotalMs = 60 },
+                },
+            };
+
+            string text = Report.Format(snapshot, new string[0]);
+            Check(text.Contains("[+6.00 ms/s in timed calls inside]"), "nested share shown");
+            Check(text.Contains("   4.00 ms/s  A"), "plugin A counted with its own time");
+            Check(text.Contains("   6.00 ms/s  B"), "plugin B keeps the nested time");
+            Check(text.Contains("Live: 5 networked objects"), "live line");
+            Check(text.Contains("Objects and coroutines:"), "entities section");
+        }
+
+        private static void CoroutineListsFound()
+        {
+            Check(Census.CanCountCoroutines, "MEC's process arrays and instance list found by reflection");
+        }
+
+        private static void WatchdogFreeze()
+        {
+            DirectoryInfo folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "hotspot-freeze-" + Guid.NewGuid().ToString("N")));
+            List<string> alerts = new List<string>();
+            Func<bool> paused = Watchdog.Paused;
+            Action<string> alert = Watchdog.Alert;
+            Watchdog.Paused = () => false;
+            Watchdog.Alert = m => { lock (alerts) alerts.Add(m); };
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            Probe probe = new Probe(ProbeKind.Event, "SlowPlugin", "ServerEvents.RoundStarted -> Slow.OnStart");
+            try
+            {
+                // Stops within the threshold after the beat, or the quiet test thread is a second hang.
+                Watchdog.Start(0.8, folder);
+                probe.Enter(System.Diagnostics.Stopwatch.GetTimestamp());
+                Thread.Sleep(2500);
+                probe.Exit(1, Alloc.Mark());
+                Watchdog.Beat(System.Diagnostics.Stopwatch.GetTimestamp());
+                Thread.Sleep(450);
+            }
+            finally
+            {
+                Watchdog.Stop();
+                Watchdog.Paused = paused;
+                Watchdog.Alert = alert;
+                Profiler.Touched.Clear();
+            }
+
+            try
+            {
+                FileInfo[] files = folder.Exists ? folder.GetFiles("freeze-*.txt") : new FileInfo[0];
+                Check(files.Length == 1, "one freeze file, got " + files.Length);
+                string text = File.ReadAllText(files[0].FullName);
+                Check(text.Contains("SlowPlugin  ServerEvents.RoundStarted -> Slow.OnStart"), "names what ran");
+                Check(text.Contains("threads, CPU over the last"), "thread sample");
+                lock (alerts)
+                    Check(alerts.Count == 1 && alerts[0].Contains("inside SlowPlugin"), "console alert: " + string.Join(" | ", alerts));
+
+                string resumed = null;
+                while (Watchdog.TryTakeMessage(out string message))
+                {
+                    if (message.Contains("running again"))
+                        resumed = message;
+                }
+
+                Check(resumed != null, "says when frames run again");
+                Check(resumed.Contains("stuck for 2."), "length of the hang, not of the watchdog's wait: " + resumed);
+            }
+            finally
+            {
+                if (folder.Exists)
+                    folder.Delete(true);
+            }
+        }
+
+        private static void WatchdogPaused()
+        {
+            DirectoryInfo folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "hotspot-freeze-" + Guid.NewGuid().ToString("N")));
+            Func<bool> paused = Watchdog.Paused;
+            Action<string> alert = Watchdog.Alert;
+            Watchdog.Paused = () => true;
+            Watchdog.Alert = _ => { };
+            try
+            {
+                Watchdog.Start(0.3, folder);
+                Thread.Sleep(1200);
+            }
+            finally
+            {
+                Watchdog.Stop();
+                Watchdog.Paused = paused;
+                Watchdog.Alert = alert;
+            }
+
+            Check(!folder.Exists, "no freeze file while idle or restarting");
         }
     }
 }
