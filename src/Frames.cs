@@ -37,6 +37,10 @@ namespace Hotspot
         public static long Slow;
         public static long AllocatedBytes;
         public static bool Restarting;
+
+        // Hotspot is the first to hear WaitingForPlayers, and other plugins' handlers after it
+        // can take seconds to load things. The restart counts as over once that frame is done.
+        public static bool RestartEnding;
         internal static int ResetVersion;
 
         public static void Add(float ms, bool slow)
@@ -184,6 +188,12 @@ namespace Hotspot
             double ms = (now - _last) * Probe.TicksToMs;
             _last = now;
             Watchdog.Beat(now);
+
+            if (Frames.RestartEnding)
+            {
+                Frames.RestartEnding = false;
+                Frames.Restarting = false;
+            }
 
             if (CallStack.Depth != 0)
                 CallStack.Clear();

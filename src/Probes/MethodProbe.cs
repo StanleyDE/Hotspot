@@ -151,16 +151,22 @@ namespace Hotspot.Probes
                 __state = (probe, start, alloc);
         }
 
-        // If an earlier prefix threw, ours never ran and the state is empty.
-        private static void After((Probe Probe, long Ticks, long Alloc) __state, Exception __exception)
+        // If an earlier prefix threw, ours never ran and the state is empty. If a finalizer after
+        // ours throws, Harmony runs every finalizer a second time, so the state is cleared once used.
+        internal static void After(ref (Probe Probe, long Ticks, long Alloc) __state, Exception __exception)
         {
-            if (__state.Probe == null)
+            Probe probe = __state.Probe;
+            if (probe == null)
                 return;
 
-            if (__exception != null)
-                __state.Probe.Errors++;
+            long ticks = Stopwatch.GetTimestamp() - __state.Ticks;
+            long alloc = __state.Alloc;
+            __state = default;
 
-            __state.Probe.Exit(Stopwatch.GetTimestamp() - __state.Ticks, __state.Alloc);
+            if (__exception != null)
+                probe.Errors++;
+
+            probe.Exit(ticks, alloc);
         }
     }
 }

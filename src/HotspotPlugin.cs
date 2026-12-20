@@ -74,6 +74,9 @@ namespace Hotspot
             ServerEvents.WaitingForPlayers += OnWaitingForPlayers;
             Profiler.Reset();
             Watchdog.Start(Config.FreezeSeconds, ReportFolder);
+
+            // Shutting down can take longer than freeze_seconds and isn't a hang.
+            Application.quitting += Watchdog.Stop;
             Instance = this;
         }
 
@@ -85,8 +88,10 @@ namespace Hotspot
             ServerEvents.RoundEnded -= OnRoundEnded;
             ServerEvents.RoundStarted -= OnRoundStarted;
             ServerEvents.WaitingForPlayers -= OnWaitingForPlayers;
+            Application.quitting -= Watchdog.Stop;
             Watchdog.Stop();
             Frames.Restarting = false;
+            Frames.RestartEnding = false;
 
             if (_clock != null)
                 UnityEngine.Object.Destroy(_clock);
@@ -100,14 +105,18 @@ namespace Hotspot
             _clock = null;
         }
 
-        private void OnRestartTriggered() => Frames.Restarting = true;
+        private void OnRestartTriggered() => OnRoundRestarted();
 
-        private void OnRoundRestarted() => Frames.Restarting = true;
+        private void OnRoundRestarted()
+        {
+            Frames.RestartEnding = false;
+            Frames.Restarting = true;
+        }
 
         // By the first lobby every plugin is enabled and has added its patches.
         private void OnWaitingForPlayers()
         {
-            Frames.Restarting = false;
+            Frames.RestartEnding = true;
             Owners.Forget();
             Census.ForgetRound();
 

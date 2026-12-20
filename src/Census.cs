@@ -25,7 +25,8 @@ namespace Hotspot
         }
 
         // MEC keeps one array per update loop and only nulls a slot when a coroutine ends or is
-        // killed, so the live ones are the non-null entries. Read on demand, never per frame.
+        // killed, so the live ones are the non-null entries. Read on demand and once per spike,
+        // which is a few hundred slots, small next to a frame that already took 50 ms.
         private static readonly FieldInfo Instances = typeof(Timing).GetField("ActiveInstances", BindingFlags.Static | BindingFlags.NonPublic);
         private static readonly FieldInfo[] Loops = typeof(Timing)
             .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)

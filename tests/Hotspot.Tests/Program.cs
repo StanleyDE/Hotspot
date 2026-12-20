@@ -36,6 +36,7 @@ namespace Hotspot.Tests
             Run("Calls off the main thread are counted, not timed", OffThreadCalls);
             Run("Coroutine steps that throw are counted as errors", CoroutineErrors);
             Run("Report shows own time and the part spent in nested calls", TopShowsInsideTime);
+            Run("A finalizer Harmony runs twice exits once", FinalizerRunsTwice);
             Run("MEC's coroutine lists are found", CoroutineListsFound);
             Run("Watchdog writes a freeze file with what was running", WatchdogFreeze);
             Run("Watchdog stays quiet while paused", WatchdogPaused);
@@ -502,6 +503,29 @@ namespace Hotspot.Tests
             Check(text.Contains("   6.00 ms/s  B"), "plugin B keeps the nested time");
             Check(text.Contains("Live: 5 networked objects"), "live line");
             Check(text.Contains("Objects and coroutines:"), "entities section");
+        }
+
+        // Harmony calls every finalizer again when one after ours throws.
+        private static void FinalizerRunsTwice()
+        {
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            Probe outer = new Probe(ProbeKind.Event, "A", "handler");
+            Probe patched = new Probe(ProbeKind.Method, "B", "patch");
+
+            outer.Enter(1);
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            patched.Enter(start);
+            (Probe, long, long) state = (patched, start, Alloc.Mark());
+            InvalidOperationException thrown = new InvalidOperationException("later finalizer");
+            MethodProbe.After(ref state, thrown);
+            MethodProbe.After(ref state, thrown);
+
+            Check(patched.Calls == 1 && patched.Errors == 1, $"counted once: {patched.Calls} calls, {patched.Errors} errors");
+            Check(CallStack.Depth == 1, "the caller is still open, depth " + CallStack.Depth);
+            outer.Exit(10, Alloc.Mark());
+            Check(CallStack.Depth == 0, "and closes normally");
+            Profiler.Touched.Clear();
         }
 
         private static void CoroutineListsFound()
