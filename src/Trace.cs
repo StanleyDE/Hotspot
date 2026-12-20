@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace Hotspot
 {
@@ -12,7 +14,7 @@ namespace Hotspot
     // timeline, with nested calls stacked.
     internal static class Trace
     {
-        private struct Entry
+        internal struct Entry
         {
             public Probe Probe;
             public long Start;
@@ -27,6 +29,9 @@ namespace Hotspot
         private static int _count;
         private static readonly List<(long Start, long Ticks)> FramesSeen = new List<(long, long)>();
         private static long _stopAt;
+
+        // Messages from the writer thread, logged by the frame clock on the main thread.
+        private static readonly ConcurrentQueue<string> Finished = new ConcurrentQueue<string>();
 
         public static bool Recording { get; private set; }
 
@@ -64,11 +69,38 @@ namespace Hotspot
             return true;
         }
 
-        public static string Write(DirectoryInfo folder)
+        // A full buffer is tens of megabytes of JSON, which would stall the frame for seconds.
+        // The buffer moves to a pool thread and the next recording gets a fresh one.
+        public static void WriteInBackground(DirectoryInfo folder)
+        {
+            Entry[] entries = _entries;
+            int count = _count;
+            List<(long, long)> frames = new List<(long, long)>(FramesSeen);
+            _entries = null;
+            _count = 0;
+            FramesSeen.Clear();
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string path = Write(folder, entries, count, frames);
+                    Finished.Enqueue("Trace written to " + path + ". Open it in ui.perfetto.dev or speedscope.app.");
+                }
+                catch (Exception e)
+                {
+                    Finished.Enqueue("[error] Couldn't write the trace: " + e.Message);
+                }
+            });
+        }
+
+        public static bool TryTakeMessage(out string message) => Finished.TryDequeue(out message);
+
+        internal static string Write(DirectoryInfo folder, Entry[] entries, int count, List<(long Start, long Ticks)> frames)
         {
             folder.Create();
             string path = Path.Combine(folder.FullName, $"trace-{DateTime.Now:yyyy-MM-dd-HHmmss}.json");
-            long origin = FramesSeen.Count > 0 ? FramesSeen[0].Start : (_count > 0 ? _entries[0].Start : 0);
+            long origin = frames.Count > 0 ? frames[0].Start : (count > 0 ? entries[0].Start : 0);
             double toUs = 1e6 / Stopwatch.Frequency;
 
             using (StreamWriter w = new StreamWriter(path, false, new UTF8Encoding(false)))
@@ -77,20 +109,18 @@ namespace Hotspot
                 w.Write("{\"ph\":\"M\",\"pid\":1,\"tid\":1,\"name\":\"thread_name\",\"args\":{\"name\":\"frames\"}},");
                 w.Write("{\"ph\":\"M\",\"pid\":1,\"tid\":2,\"name\":\"thread_name\",\"args\":{\"name\":\"main thread\"}}");
 
-                foreach ((long start, long ticks) in FramesSeen)
+                foreach ((long start, long ticks) in frames)
                     Event(w, "frame", "frame", 1, (start - origin) * toUs, ticks * toUs);
 
-                for (int i = 0; i < _count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    Entry e = _entries[i];
+                    Entry e = entries[i];
                     Event(w, e.Probe.What, e.Probe.Owner, 2, (e.Start - origin) * toUs, e.Ticks * toUs);
                 }
 
                 w.Write("]}");
             }
 
-            _count = 0;
-            FramesSeen.Clear();
             return path;
         }
 

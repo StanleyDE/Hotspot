@@ -161,7 +161,15 @@ namespace Hotspot
             Profiler.Touched.Clear();
 
             if (Trace.Frame(frameStart, now - frameStart) && HotspotPlugin.Instance != null)
-                Logger.Info("Trace written to " + Trace.Write(HotspotPlugin.Instance.ReportFolder) + ". Open it in ui.perfetto.dev or speedscope.app.");
+                Trace.WriteInBackground(HotspotPlugin.Instance.ReportFolder);
+
+            while (Trace.TryTakeMessage(out string traceMessage))
+            {
+                if (traceMessage.StartsWith("[error] ", StringComparison.Ordinal))
+                    Logger.Error(traceMessage.Substring(8));
+                else
+                    Logger.Info(traceMessage);
+            }
         }
 
         private void Record(double ms, bool gcRan, long allocated)
