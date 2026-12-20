@@ -14,6 +14,7 @@ namespace Hotspot.Probes
     {
         private static readonly Dictionary<Type, Probe> ByType = new Dictionary<Type, Probe>();
         private static readonly Dictionary<Type, FieldInfo> DelegateField = new Dictionary<Type, FieldInfo>();
+        private static readonly Dictionary<Type, FieldInfo> InnerField = new Dictionary<Type, FieldInfo>();
         private static readonly Assembly Mec = typeof(Timing).Assembly;
 
         private static bool _running;
@@ -52,6 +53,18 @@ namespace Hotspot.Probes
         {
             Type type = coroutine.GetType();
 
+            // Wrappers like CancelWith and PauseWith hold the real coroutine; CancelWith(Func<bool>)
+            // also holds a delegate, but that's only the condition. Look through them first,
+            // otherwise every wrapped coroutine of every plugin lands in one MEC line.
+            for (int depth = 0; depth < 8 && type.Assembly == Mec; depth++)
+            {
+                if (!(InnerCoroutine(type, coroutine) is IEnumerator<float> wrapped) || wrapped is Timed)
+                    break;
+
+                coroutine = wrapped;
+                type = coroutine.GetType();
+            }
+
             // MEC's own helpers like CallDelayed wrap a delegate. Charge the delegate's owner.
             if (type.Assembly == Mec)
             {
@@ -67,6 +80,36 @@ namespace Hotspot.Probes
             probe = Profiler.Get(ProbeKind.Coroutine, Owners.Of(type), what);
             ByType[type] = probe;
             return probe;
+        }
+
+        // Iterator classes keep the argument twice: "<>3__coroutine" is the untouched copy for
+        // GetEnumerator, the plain field is the one that actually runs.
+        private static object InnerCoroutine(Type type, object instance)
+        {
+            if (!InnerField.TryGetValue(type, out FieldInfo field))
+            {
+                field = InnerFieldOf(type);
+                InnerField[type] = field;
+            }
+
+            return field?.GetValue(instance);
+        }
+
+        internal static FieldInfo InnerFieldOf(Type type)
+        {
+            FieldInfo fallback = null;
+            foreach (FieldInfo candidate in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (candidate.FieldType != typeof(IEnumerator<float>))
+                    continue;
+
+                if (!candidate.Name.StartsWith("<>3__", StringComparison.Ordinal))
+                    return candidate;
+
+                fallback = fallback ?? candidate;
+            }
+
+            return fallback;
         }
 
         private static Delegate InnerDelegate(Type type, object instance)

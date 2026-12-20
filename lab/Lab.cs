@@ -117,6 +117,15 @@ namespace HotspotLab
             }
         }
 
+        internal static IEnumerator<float> CancelLoop(string label)
+        {
+            while (true)
+            {
+                Busy(label, 1);
+                yield return Timing.WaitForOneFrame;
+            }
+        }
+
         private static IEnumerator<float> AllocLoop(int kb)
         {
             while (true)
@@ -204,7 +213,7 @@ namespace HotspotLab
     {
         public string Command => "hlab";
         public string[] Aliases => Array.Empty<string>();
-        public string Description => "hhlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | delayed | thread | patchspike | updatespike | truth | clear";
+        public string Description => "hhlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | delayed | cancelwith | thread | patchspike | updatespike | truth | clear";
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
@@ -229,6 +238,16 @@ namespace HotspotLab
                     Timing.CallDelayed(0.5f, () => LabPlugin.Sleep("CallDelayed slow", 60));
                     response = "delayed call in 0.5 s";
                     return true;
+                case "cancelwith":
+                {
+                    DateTime until = DateTime.UtcNow.AddSeconds(5);
+                    Timing.RunCoroutine(LabPlugin.CancelLoop("coroutine CancelByCondition").CancelWith(() => DateTime.UtcNow > until));
+                    UnityEngine.GameObject holder = new UnityEngine.GameObject("hotspot-lab-cancel");
+                    Timing.RunCoroutine(LabPlugin.CancelLoop("coroutine CancelByObject").CancelWith(holder));
+                    Timing.CallDelayed(5f, () => UnityEngine.Object.Destroy(holder));
+                    response = "two CancelWith coroutines for 5 s, 1 ms per frame each";
+                    return true;
+                }
                 case "thread":
                     LabPlugin.FireFromThread(5);
                     response = "raising WaitingForPlayers 5x from a worker thread";
