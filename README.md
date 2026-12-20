@@ -36,17 +36,31 @@ Main thread time per second, by plugin:
 ![Main thread time per call](docs/per-plugin.svg)
 
 ```
-> hotspot top 4 HotspotLab
+> hotspot top 6 HotspotLab
+Most expensive over 15 s, by ms/s:
    ms/s    avg us   max ms     calls    KB/s  plugin / what
-  20.87     507.5      0.7      1329       0  HotspotLab  BusyComponent.Update
-  13.04     303.5      0.7      1389       0  HotspotLab  LabPlugin.BusyLoop
-   2.75   12679.2     88.0         7       0  HotspotLab  ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted  [1 errors]
-   2.27      52.8      9.3      1389    3643  HotspotLab  LabPlugin.AllocLoop
+  34.63     582.4     72.3       897       0  HotspotLab  BusyComponent.Update
+  18.10     304.5      0.3       897       3  HotspotLab  LabPlugin.BusyLoop
+  17.76     298.6     83.2       897       0  HotspotLab  postfix on NetworkServer.NetworkLateUpdate (LabPlugin.LateUpdatePostfix)
+  17.24     290.0     10.3       897   40772  HotspotLab  LabPlugin.AllocLoop
+   0.33    5009.2      5.0         1       0  HotspotLab  prefix on LabTarget.Work (LabTarget.Prefix)
+   0.20    1607.3      8.0         5       0  HotspotLab  ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted  [+0.33 ms/s in timed calls inside]
 ```
 
-`ms/s` and `KB/s` count a thing's own work. If a handler calls a patched method that is timed as well, the patch keeps its time and the handler shows it as `[+1.22 ms/s in timed calls inside]`, so nothing is counted twice. `avg us` and `max ms` are whole calls.
+`ms/s` and `KB/s` count a thing's own work. If a handler calls a patched method that is timed as well, the patch keeps its time and the handler shows it as `[+0.33 ms/s in timed calls inside]`, so nothing is counted twice. `avg us` and `max ms` are whole calls.
 
 `KB/s` is how much the managed heap grew while that code ran. It is what drives garbage collection, and garbage collection is what causes most of the spikes nobody can explain.
+
+A handler that is cheap on average can still hitch the server once a round. `hotspot top max` puts the longest single calls first, `top alloc` the heaviest allocators and `top calls` whatever runs most often:
+
+```
+> hotspot top max 3 HotspotLab
+Most expensive over 22 s, by max ms:
+   ms/s    avg us   max ms     calls    KB/s  plugin / what
+   4.28   13533.8     86.6         7       0  HotspotLab  ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted
+  15.60     262.4      9.4      1317   40784  HotspotLab  LabPlugin.AllocLoop
+  18.08     304.2      0.3      1317       0  HotspotLab  LabPlugin.BusyLoop
+```
 
 ![Two spikes and what ran in them](docs/spike.svg)
 
@@ -60,6 +74,20 @@ Main thread time per second, by plugin:
     84.9 ms  HotspotLab  postfix on NetworkServer.NetworkLateUpdate (LabPlugin.LateUpdatePostfix)
     0.5 ms  HotspotLab  BusyComponent.Update
     0.0 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
+```
+
+Without deep timing, the same postfix spike is mostly time Hotspot didn't see. If that's more than half of a slow frame, the list ends with a pointer to `hotspot deep on`:
+
+```
+> hotspot spikes
+21:11:02  80 ms, 0 players, 692 KB allocated
+    0.3 ms  HotspotLab  LabPlugin.BusyLoop
+    0.2 ms  HotspotLab  LabPlugin.AllocLoop
+    0.0 ms  SCP:SL  PlayerList._RefreshTitleLoop
+    63.1 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
+    live: 829 networked objects, 0 ragdolls, 413 pickups, 0 toys, 5 coroutines
+...
+Tip: run 'hotspot deep on' to also time Harmony patches and Unity components.
 ```
 
 Lag often isn't one slow method but something piling up. `hotspot entities` counts what's alive right now, with the change since the round started:
@@ -103,11 +131,13 @@ Everything works from the Remote Admin console and the server console. Staff nee
 |---|---|
 | `hotspot` | Tick rate, frame times, memory and time per plugin |
 | `hotspot top [n] [plugin]` | The most expensive handlers, coroutines and methods. Add a plugin name to see only that plugin |
+| `hotspot top max\|alloc\|calls [n] [plugin]` | The same list sorted by the longest single call, by `KB/s` or by call count |
 | `hotspot spikes [n]` | The slowest recent frames, what ran in each of them and how many objects and coroutines were alive |
 | `hotspot entities` | Networked objects, ragdolls, pickups, toys and running coroutines per plugin |
+| `hotspot deep on` | Both of the next two at once |
 | `hotspot deep patches` | Also time every Harmony patch method on the server |
 | `hotspot deep components [name]` | Also time `Update`, `LateUpdate` and `FixedUpdate` of components from plugins and from libraries in `dependencies`. A name limits it to matching ones |
-| `hotspot deep off` | Stop the deep timing |
+| `hotspot deep off` | Stop all deep timing |
 | `hotspot network [s]` | Record outgoing network traffic per message type for `s` seconds (default 30), or show the current or last capture |
 | `hotspot trace [s]` | Record every timed call for `s` seconds into a file you can open in [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app) |
 | `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
@@ -146,7 +176,7 @@ So Hotspot adds roughly 80–90 ns to every handler call. A busy server makes a 
 
 Things that do cost something, only when you ask for them:
 
-- `hotspot deep patches` freezes the server for a few milliseconds per patch method while it patches. On a server with hundreds of patches, do it when nobody is playing, or set `deep_timing_on_start`.
+- `hotspot deep patches` (and `deep on`) freezes the server for a few milliseconds per patch method while it patches. On a server with hundreds of patches, do it when nobody is playing, or set `deep_timing_on_start`.
 - `hotspot network` makes Mirror box every outgoing message, which adds garbage. That's why it stops by itself.
 - `hotspot report` takes a quick snapshot on the main thread, then samples threads, formats and writes the file on a background thread. The path shows up in the server console once it's done.
 - A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. The file is written on a background thread when the recording ends; the path shows up in the server console once it's done.
@@ -191,7 +221,7 @@ owner:
 |---|---|---|
 | `profile_events` | `true` | Time event handlers |
 | `profile_coroutines` | `true` | Time MEC coroutines |
-| `deep_timing_on_start` | `false` | Run `hotspot deep patches` and `hotspot deep components` at the first lobby |
+| `deep_timing_on_start` | `false` | Run `hotspot deep on` at the first lobby |
 | `spike_threshold_ms` | `50` | A frame longer than this counts as a spike |
 | `spike_history` | `50` | How many spikes to keep |
 | `log_spikes` | `true` | One console line per spike, at most every 10 seconds |
@@ -208,7 +238,7 @@ If a game update changes something Hotspot relies on, that part turns itself off
 ## Tips for plugin developers
 
 - Run `hotspot reset`, do the thing you want to test, then `hotspot top 20 YourPlugin`.
-- `max ms` matters more than `ms/s`. A handler that takes 80 ms once a round is a hitch every player sees. One that takes 10 µs a thousand times a second isn't.
+- `max ms` matters more than `ms/s`. A handler that takes 80 ms once a round is a hitch every player sees. One that takes 10 µs a thousand times a second isn't. `hotspot top max 20 YourPlugin` sorts by it.
 - High `KB/s` on something that runs every frame means more garbage collections, and those are spikes for everybody.
 - A coroutine that yields `Timing.WaitForOneFrame` runs every frame. If it has a high call count and doesn't need to, wait longer between steps.
 - `hotspot trace 10`, then drop the file into ui.perfetto.dev, shows exactly what ran in which frame.
