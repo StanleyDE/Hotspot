@@ -1,78 +1,120 @@
 # Hotspot
 
-A LabAPI plugin for SCP: Secret Laboratory 15.0 that tells you what is slowing your server down. It times every event handler and coroutine, says which plugin each one belongs to, and keeps the slowest frames with a list of what ran in them.
+A LabAPI plugin for SCP: Secret Laboratory 15.0 that tells you what is slowing your server down. It times every event handler and coroutine, says which plugin each one belongs to, and keeps the slowest frames with a list of what ran in them. On request it also times Harmony patches, plugin components and network traffic, and records a timeline you can open in Perfetto.
 
-It's meant for server owners who want to know which plugin to blame for a laggy round, and for plugin developers who want to see what their code costs on a real server with real players.
+It's meant for server owners who want to know which plugin to blame for a laggy round, and for plugin developers who want to see what their code costs on a real server.
 
 ## What you get
 
+All output below is real. It comes from a test server running Hotspot next to `HotspotLab`, a plugin in this repo that wastes time on purpose (see [Checking the numbers](#checking-the-numbers)).
+
 ```
 > hotspot
-Hotspot, measuring for 42 min 10 s. 31 players.
-Tick rate 59.2 of 60 (3600 frames in the last minute)
-Frame time avg 16.90 ms, p95 18.40 ms, p99 31.02 ms, worst ever 412 ms
-Spikes over the threshold: 14
-Managed memory 612 MB, 388 garbage collections since start
-Watching 214 event handlers
-
+Hotspot, measuring for 11 s. 0 players.
+Tick rate 60.0 of 60 (663 frames in the last minute)
+Frame time avg 16.67 ms, p95 17.29 ms, p99 19.83 ms, worst ever 26 ms
+Spikes over the threshold: 0
+Managed memory 141 MB, 94 garbage collections since start
+Heap grows by about 40433 KB/s, 86.9 collections per minute
+Watching 19 event handlers
 Main thread time per second, by plugin:
-    21.40 ms/s  SCP:SL
-     6.12 ms/s  SomeHudPlugin
-     1.03 ms/s  RoundStats
-     0.22 ms/s  Hotspot
+    33.68 ms/s  HotspotLab
+     0.04 ms/s  SCP:SL
+     0.00 ms/s  Hotspot
 ```
 
-The `ms/s` column is how many milliseconds of main thread time a plugin takes per second. At 60 ticks a second the whole server has about 1000 ms/s to spend, so a plugin at 6 ms/s costs you around 0.6% of a frame budget on average. The numbers that hurt are the spikes, not the averages.
+`ms/s` is how many milliseconds of main thread time something takes per second. At 60 ticks a second the server has 1000 ms/s, so 33 ms/s is about 3% of it. The numbers that players feel are the spikes, not the averages.
 
 ```
-> hotspot spikes 1
-21:14:03  138 ms, 31 players, garbage collection ran
-    92.4 ms  RoundStats  ServerEvents.RoundEnded -> StatsWriter.OnRoundEnded
-    3.1 ms  SomeHudPlugin  SomeHudPlugin.Refresh
-    42.5 ms outside events and coroutines (game, physics, network, patches, Unity components)
+> hotspot top 4 HotspotLab
+   ms/s    avg us   max ms     calls    KB/s  plugin / what
+  20.87     507.5      0.7      1329       0  HotspotLab  BusyComponent.Update
+  13.04     303.5      0.7      1389       0  HotspotLab  LabPlugin.BusyLoop
+   2.75   12679.2     88.0         7       0  HotspotLab  ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted  [1 errors]
+   2.27      52.8      9.3      1389    3643  HotspotLab  LabPlugin.AllocLoop
+```
+
+`KB/s` is how much the managed heap grew while that code ran. It is what drives garbage collection, and garbage collection is what causes most of the spikes nobody can explain.
+
+```
+> hotspot spikes 2
+15:17:47  85 ms, 0 players
+    80.7 ms  HotspotLab  BusyComponent.Update
+    0.3 ms  HotspotLab  LabPlugin.BusyLoop
+    0.0 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
+15:17:45  90 ms, 0 players
+    84.9 ms  HotspotLab  postfix on NetworkServer.NetworkLateUpdate (LabPlugin.LateUpdatePostfix)
+    0.5 ms  HotspotLab  BusyComponent.Update
+    0.0 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
 ```
 
 ```
-> hotspot top 5
-   ms/s    avg ms   max ms     calls  plugin / what
-   4.88     0.081      2.3    151080  SomeHudPlugin  SomeHudPlugin.Refresh
-   1.02     0.013      0.9    196112  SCP:SL  Scp079Recontainer.UpdateRoutine
-   0.93    15.420     92.4         3  RoundStats  ServerEvents.RoundEnded -> StatsWriter.OnRoundEnded
-   0.41     0.002      0.3    488121  SomeAntiCheat  PlayerEvents.ValidatedVisibility -> Checks.OnVisibility  [12 errors]
-   0.12     0.004      0.2     40210  Lobby  PlayerEvents.UpdatingEffect -> LobbyHandler.OnEffect
+> hotspot network
+Outgoing traffic over 15 s, 40.0 KB/s in total:
+     KB/s   sent/s  message (sent/s counts every player a message went to)
+    39.42     1797 FpcPositionMessage
+     0.42       61 SubroutineMessage
+     0.12       60 TimeSnapshotMessage
 ```
 
 ## Commands
 
-Everything works from the Remote Admin console and the server console. Players need the `hotspot.view` permission.
+Everything works from the Remote Admin console and the server console. Staff need the `hotspot.view` permission. `hs` is the short form.
 
 | Command | What it does |
 |---|---|
 | `hotspot` | Tick rate, frame times, memory and time per plugin |
-| `hotspot top [n] [plugin]` | The most expensive handlers and coroutines. Add a plugin name to only see that plugin |
+| `hotspot top [n] [plugin]` | The most expensive handlers, coroutines and methods. Add a plugin name to see only that plugin |
 | `hotspot spikes [n]` | The slowest recent frames and what ran in each of them |
-| `hotspot patches [plugin]` | Every Harmony patch on the server, grouped by the plugin that owns it |
+| `hotspot deep patches` | Also time every Harmony patch method on the server |
+| `hotspot deep components` | Also time `Update`, `LateUpdate` and `FixedUpdate` of components that plugins add |
+| `hotspot deep off` | Stop the deep timing |
+| `hotspot network [s]` | Record outgoing network traffic per message type for `s` seconds, then show it |
+| `hotspot trace [s]` | Record every timed call for `s` seconds into a file you can open in [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app) |
+| `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it |
-| `hotspot report` | Writes all of the above into a text file in the Hotspot config folder |
-| `hotspot reset` | Starts measuring from zero, useful right before you test something |
-
-`hs` works as a short form.
+| `hotspot report` | Write all of the above into a text file in the Hotspot config folder |
+| `hotspot reset` | Start measuring from zero. Do this right before you test something |
 
 ## How it measures
 
-- **Events.** Every handler subscribed to a LabAPI event is wrapped in a timer, including the ones that subscribed before Hotspot loaded. If a handler throws, the error is logged exactly like LabAPI would log it, naming the plugin that threw, and Hotspot counts it.
+- **Events.** Every handler on a LabAPI event is wrapped in a timer, including the ones that subscribed before Hotspot loaded. Unsubscribing still works as before. If a handler throws, LabAPI's error line is written as usual and names the plugin that threw; the stack trace gets one extra line from Hotspot's wrapper.
 - **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC.
-- **Frames.** A small component measures the real time between two frames. Anything over `spike_threshold_ms` is kept as a spike together with the five heaviest things that ran in it, the player count, and whether a garbage collection happened.
-- **Threads.** On Linux the thread list comes from `/proc`, so you see thread names (Mono passes managed thread names through, cut to 15 characters). On Windows you only get thread ids.
-- **Wrong thread.** LabAPI and the game are not thread safe. If an event fires from a background thread, Hotspot doesn't time it but counts it, and `hotspot top` marks the handler with `calls off the main thread`. That is almost always a bug worth fixing.
+- **Deep timing.** Harmony prefixes, postfixes and finalizers, and the update methods of plugin components, get a small timing patch of their own. Transpilers change the game's code directly and can't be timed apart from it.
+- **Memory.** Hotspot reads the managed heap size before and after each timed call. Mono under Unity doesn't report per-thread allocations, so this is the closest number there is. It counts what the heap grew by, which is a little more than the code asked for, because the GC rounds every object up.
+- **Frames.** A component measures the real time between two frames. Anything over `spike_threshold_ms` is kept with the five heaviest things that ran in it, the player count, how much the heap grew and whether a collection ran.
+- **Network.** Mirror reports every outgoing message to whoever listens. RPCs are shown by their method name.
+- **Wrong thread.** LabAPI and the game aren't thread safe. If an event fires from a background thread, Hotspot doesn't time it but counts it, and `hotspot top` marks the handler with `calls off the main thread`.
+- **Threads.** On Linux the list comes from `/proc`, with thread names. On Windows you only get ids.
 
-The cost is two timestamp reads per handler call and per coroutine step. That time is counted into the handler it wraps, so the numbers include it and nothing is hidden.
+## What it costs
+
+Measured on a Windows test server, 15.0 public beta, with and without Hotspot:
+
+| | without | with |
+|---|---|---|
+| One event handler call | 132–149 ns | 216–240 ns |
+| One coroutine step | | about 33 ns measured inside the wrapper |
+| Heap size read | | 7 ns |
+| Turning on deep timing | | 1–4 ms per method, once |
+
+So Hotspot adds roughly 80–90 ns to every handler call. A busy server makes a few thousand handler calls a second, which comes to well under a millisecond per second. Whole-process CPU went up and down by more than that between runs, so it can't show the difference at all.
+
+Things that do cost something, only when you ask for them:
+
+- `hotspot deep patches` freezes the server for a few milliseconds per patch method while it patches. On a server with hundreds of patches, do it when nobody is playing, or set `deep_timing_on_start`.
+- `hotspot network` makes Mirror box every outgoing message, which adds garbage. That's why it stops by itself.
+- `hotspot report` builds everything on the main thread and caused a 57 ms frame on the test server.
+- A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. Writing the file takes a moment at the end.
+
+Times of nested calls add up twice in `ms/s` per plugin: a patch that runs inside an event handler counts for both.
 
 ## What it can't see
 
-Time spent in Harmony patches, in Unity components that plugins add themselves (`Update` on a `MonoBehaviour`), in the game's own code, and in garbage collection shows up as "outside events and coroutines" in a spike. `hotspot patches` and the `garbage collection ran` flag help you narrow that down. If a big part of every spike is outside, look at which plugins patch methods that run every frame.
-
-EXILED plugins mostly subscribe to EXILED's own events, and Hotspot doesn't wrap those yet. Their coroutines are timed like everyone else's.
+- The game's own code outside coroutines, physics, and the network layer. A spike shows how much time went there as "more than a normal frame that Hotspot didn't see".
+- Harmony transpilers.
+- EXILED's own events. EXILED plugins that use them aren't timed per handler. Their coroutines are.
+- Time other threads spend, other than in `hotspot threads`.
 
 ## Installation
 
@@ -104,6 +146,7 @@ owner:
 |---|---|---|
 | `profile_events` | `true` | Time event handlers |
 | `profile_coroutines` | `true` | Time MEC coroutines |
+| `deep_timing_on_start` | `false` | Run `hotspot deep patches` and `hotspot deep components` at the first lobby |
 | `spike_threshold_ms` | `50` | A frame longer than this counts as a spike |
 | `spike_history` | `50` | How many spikes to keep |
 | `log_spikes` | `true` | One console line per spike, at most every 10 seconds |
@@ -119,9 +162,26 @@ If a game update changes something Hotspot relies on, that part turns itself off
 ## Tips for plugin developers
 
 - Run `hotspot reset`, do the thing you want to test, then `hotspot top 20 YourPlugin`.
-- `max ms` matters more than `ms/s`. A handler that takes 80 ms once a round is a visible hitch for every player; one that takes 0.01 ms a thousand times a second isn't.
-- A coroutine that yields `0f` runs every frame. If it shows up with a high call count and doesn't need to, wait longer between steps.
-- File writes, web requests and big LINQ queries in `RoundEnded`, `WaitingForPlayers` and `Joined` are the usual causes of spikes.
+- `max ms` matters more than `ms/s`. A handler that takes 80 ms once a round is a hitch every player sees. One that takes 10 µs a thousand times a second isn't.
+- High `KB/s` on something that runs every frame means more garbage collections, and those are spikes for everybody.
+- A coroutine that yields `Timing.WaitForOneFrame` runs every frame. If it has a high call count and doesn't need to, wait longer between steps.
+- `hotspot trace 10`, then drop the file into ui.perfetto.dev, shows exactly what ran in which frame.
+
+## Checking the numbers
+
+`lab/` holds `HotspotLab`, a test plugin that never ships. It burns a known amount of time in every place Hotspot looks: a coroutine, a component, a Harmony postfix, an event handler, a delayed call, an event raised from a worker thread, and a loop that allocates. It times all of that itself and prints it with `hlab truth`, so you can put the two side by side. Results from the 15.0 public beta:
+
+| Case | HotspotLab's own stopwatch | Hotspot |
+|---|---|---|
+| Coroutine, busy 0.3 ms per frame | 300 us per step | 303 us |
+| Component `Update`, busy 0.5 ms | 501 us | 505 us |
+| Harmony postfix, busy 0.2 ms | 200 us | 204 us |
+| Event handler sleeping 80 ms | 80.5 ms | 80.6 ms, right plugin |
+| `CallDelayed` sleeping 60 ms | 61.0 ms | 61.1 ms, charged to HotspotLab |
+| Event raised 5 times from a worker thread | 5 | 5 calls off the main thread |
+| 512 KB allocated per frame | about 31 MB/s asked for | 40 MB/s heap growth, all on AllocLoop |
+
+`tests/` has the logic tests: `dotnet run -c Release --project tests/Hotspot.Tests`.
 
 ## Reporting a problem
 
