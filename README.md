@@ -44,6 +44,8 @@ Main thread time per second, by plugin:
    2.27      52.8      9.3      1389    3643  HotspotLab  LabPlugin.AllocLoop
 ```
 
+`ms/s` and `KB/s` count a thing's own work. If a handler calls a patched method that is timed as well, the patch keeps its time and the handler shows it as `[+1.22 ms/s in timed calls inside]`, so nothing is counted twice. `avg us` and `max ms` are whole calls.
+
 `KB/s` is how much the managed heap grew while that code ran. It is what drives garbage collection, and garbage collection is what causes most of the spikes nobody can explain.
 
 ![Two spikes and what ran in them](docs/spike.svg)
@@ -58,6 +60,30 @@ Main thread time per second, by plugin:
     84.9 ms  HotspotLab  postfix on NetworkServer.NetworkLateUpdate (LabPlugin.LateUpdatePostfix)
     0.5 ms  HotspotLab  BusyComponent.Update
     0.0 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
+```
+
+Lag often isn't one slow method but something piling up. `hotspot entities` counts what's alive right now, with the change since the round started:
+
+```
+> hotspot entities
+Right now, change since the round started in brackets:
+     850 (+30)    networked objects
+       0 (0)      ragdolls
+     415 (+30)    pickups
+       0 (0)      admin toys
+      33 (+30)    coroutines
+...
+Coroutines by plugin:
+      30  HotspotLab
+      30    LabPlugin.Parked
+       3  SCP:SL
+```
+
+If a plugin blocks the main thread for good (an endless loop, `.Result` on a web request, a deadlock), no frame ends and nothing above gets a chance to run. A watchdog thread notices after 3 seconds, writes a `freeze-*.txt` with what was running and says so in the console, even while the server hangs:
+
+```
+[ERROR] [Hotspot] The main thread has been stuck for 3.2 s, inside HotspotLab (ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted). Details in .../freeze-2026-12-20-204214.txt
+[INFO] [Hotspot] The main thread was stuck for 6.0 s and is running again.
 ```
 
 ```
@@ -77,9 +103,10 @@ Everything works from the Remote Admin console and the server console. Staff nee
 |---|---|
 | `hotspot` | Tick rate, frame times, memory and time per plugin |
 | `hotspot top [n] [plugin]` | The most expensive handlers, coroutines and methods. Add a plugin name to see only that plugin |
-| `hotspot spikes [n]` | The slowest recent frames and what ran in each of them |
+| `hotspot spikes [n]` | The slowest recent frames, what ran in each of them and how many objects and coroutines were alive |
+| `hotspot entities` | Networked objects, ragdolls, pickups, toys and running coroutines per plugin |
 | `hotspot deep patches` | Also time every Harmony patch method on the server |
-| `hotspot deep components` | Also time `Update`, `LateUpdate` and `FixedUpdate` of components that plugins add |
+| `hotspot deep components [name]` | Also time `Update`, `LateUpdate` and `FixedUpdate` of components from plugins and from libraries in `dependencies`. A name limits it to matching ones |
 | `hotspot deep off` | Stop the deep timing |
 | `hotspot network [s]` | Record outgoing network traffic per message type for `s` seconds (default 30), or show the current or last capture |
 | `hotspot trace [s]` | Record every timed call for `s` seconds into a file you can open in [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app) |
@@ -93,13 +120,16 @@ Everything works from the Remote Admin console and the server console. Staff nee
 ![How Hotspot measures](docs/how-it-works.svg)
 
 - **Events.** Every handler on a LabAPI event is wrapped in a timer, including the ones that subscribed before Hotspot loaded. Unsubscribing still works as before. If a handler throws, LabAPI's error line is written as usual and names the plugin that threw; the stack trace gets one extra line from Hotspot's wrapper.
-- **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC. Coroutines wrapped in `CancelWith` or `PauseWith` are charged to the plugin that wrote the coroutine.
+- **Coroutines.** Every MEC coroutine is timed step by step, and a step that throws counts as an error. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC. Coroutines wrapped in `CancelWith` or `PauseWith` are charged to the plugin that wrote the coroutine.
+- **Nested calls.** Timed calls keep a small stack on the main thread. Whatever timed code runs inside a call is subtracted from its own time, so per-plugin sums and the time measured in a spike never add up to more than really ran.
+- **Live objects.** Counts come from LabAPI's lists and Mirror's spawned objects. Running coroutines are read from MEC's own lists when you ask, so they cost nothing in between.
+- **Freezes.** The frame component writes a timestamp every frame. A background thread checks it four times a second and reads the stack of open calls once the main thread has been stuck for `freeze_seconds`. Idle mode and round restarts don't count.
 - **Deep timing.** Harmony prefixes, postfixes and finalizers, and the update methods of plugin components, get a small timing patch of their own. Transpilers change the game's code directly and can't be timed apart from it.
 - **Memory.** Hotspot reads per-thread allocations when the runtime supports it and falls back to managed heap growth when it doesn't (Mono under Unity). Heap growth counts what the heap grew by, which is a little more than the code asked for because the GC rounds every object up; allocations on other threads count too, and a collection mid-call hides what was allocated. Treat it as an approximation that finds the big allocators.
 - **Frames.** A component measures the real time between two frames, skipping idle mode, round restarts and a couple of transition frames right after them. Anything over `spike_threshold_ms` is kept with the five heaviest things that ran in it, the player count, how much the heap grew and whether a collection ran.
 - **Network.** Mirror reports every outgoing message to whoever listens. RPCs are shown by their method name.
 - **Wrong thread.** LabAPI and the game aren't thread safe. If an event fires from a background thread, Hotspot doesn't time it but counts it, and `hotspot top` marks the handler with `calls off the main thread`.
-- **Threads.** On Linux the list comes from `/proc`, with thread names. On Windows you only get ids.
+- **Threads.** On Linux the list comes from `/proc`, with thread names. Mono on Windows doesn't list threads, so there it says so instead.
 
 ## What it costs
 
@@ -121,7 +151,7 @@ Things that do cost something, only when you ask for them:
 - `hotspot report` takes a quick snapshot on the main thread, then samples threads, formats and writes the file on a background thread. The path shows up in the server console once it's done.
 - A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. The file is written on a background thread when the recording ends; the path shows up in the server console once it's done.
 
-Times of nested calls add up twice in `ms/s` per plugin: a patch that runs inside an event handler counts for both.
+The freeze watchdog is one sleeping thread that wakes four times a second. After a freeze it samples thread CPU for one second, so the file shows whether the main thread was spinning or waiting.
 
 ## What it can't see
 
@@ -141,7 +171,7 @@ Download the zip from the releases page and unpack it into your server's `LabAPI
 That puts `Hotspot.dll` in `plugins/global` and `0Harmony.dll` in `dependencies/global`. If you already have `0Harmony.dll` 2.4.3 or newer there, keep yours. Restart the server and look for this line:
 
 ```
-Successfully enabled 'Hotspot', Version: 1.0.1
+Successfully enabled 'Hotspot', Version: 1.1.0
 ```
 
 Give your staff the permission in `LabAPI/configs/permissions.yml`:
@@ -165,6 +195,7 @@ owner:
 | `spike_threshold_ms` | `50` | A frame longer than this counts as a spike |
 | `spike_history` | `50` | How many spikes to keep |
 | `log_spikes` | `true` | One console line per spike, at most every 10 seconds |
+| `freeze_seconds` | `3` | Write a freeze file when no frame ends for this long. `0` turns it off |
 | `report_on_round_end` | `false` | Write a report file at the end of every round |
 
 If a game update changes something Hotspot relies on, that part turns itself off and logs a warning. The rest keeps working.
