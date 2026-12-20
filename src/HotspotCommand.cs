@@ -20,7 +20,7 @@ namespace Hotspot
         private const string Help =
             "hotspot                 tick rate, frame times and time per plugin\n" +
             "hotspot top [n] [name]  the most expensive event handlers and coroutines, optionally for one plugin\n" +
-            "hotspot top max|alloc|calls [n] [name]  the same, sorted by the longest call, heap growth or call count\n" +
+            "hotspot top max ...     the same, sorted by the longest call; also alloc (KB/s) or calls\n" +
             "hotspot spikes [n]      the slowest recent frames and what ran in them\n" +
             "hotspot entities        ragdolls, pickups, toys, networked objects and coroutines per plugin\n" +
             "hotspot patches [name]  Harmony patches per plugin\n" +
