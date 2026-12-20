@@ -43,22 +43,12 @@ namespace Hotspot
         private static Dictionary<int, (string, double)> ReadProc()
         {
             Dictionary<int, (string, double)> result = new Dictionary<int, (string, double)>();
-            double tickMs = 10; // USER_HZ is 100 on every Linux a game host will run
 
             foreach (string dir in Directory.GetDirectories("/proc/self/task"))
             {
                 try
                 {
-                    string stat = File.ReadAllText(Path.Combine(dir, "stat"));
-
-                    // The name sits in brackets and can contain spaces, so split after it.
-                    int open = stat.IndexOf('(');
-                    int close = stat.LastIndexOf(')');
-                    string name = stat.Substring(open + 1, close - open - 1);
-                    string[] rest = stat.Substring(close + 2).Split(' ');
-
-                    // rest[0] is field 3 (state), so utime (14) and stime (15) are rest[11] and rest[12].
-                    double cpu = (long.Parse(rest[11]) + long.Parse(rest[12])) * tickMs;
+                    (string name, double cpu) = ParseStat(File.ReadAllText(Path.Combine(dir, "stat")));
                     int id = int.Parse(Path.GetFileName(dir));
                     result[id] = (id == Pid ? name + " (main)" : name, cpu);
                 }
@@ -69,6 +59,21 @@ namespace Hotspot
             }
 
             return result;
+        }
+
+        // One line of /proc/<pid>/task/<tid>/stat. Returns the thread name and CPU time in ms.
+        internal static (string Name, double CpuMs) ParseStat(string stat)
+        {
+            const double tickMs = 10; // USER_HZ is 100 on every Linux a game host will run
+
+            // The name sits in brackets and can contain spaces and brackets, so split after the last one.
+            int open = stat.IndexOf('(');
+            int close = stat.LastIndexOf(')');
+            string name = stat.Substring(open + 1, close - open - 1);
+            string[] rest = stat.Substring(close + 2).Split(' ');
+
+            // rest[0] is field 3 (state), so utime (14) and stime (15) are rest[11] and rest[12].
+            return (name, (long.Parse(rest[11]) + long.Parse(rest[12])) * tickMs);
         }
 
         private static Dictionary<int, (string, double)> ReadProcess()

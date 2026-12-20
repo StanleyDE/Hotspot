@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <NoWarn>NU1702;MSB3277</NoWarn>
+    <LangVersion>latest</LangVersion>
+    <SL_REFERENCES Condition="'$(SL_REFERENCES)' == ''">$(MSBuildThisFileDirectory)..\..\lib</SL_REFERENCES>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Hotspot.csproj" />
+    <Reference Include="$(SL_REFERENCES)\LabApi.dll" />
+    <Reference Include="$(SL_REFERENCES)\NorthwoodLib.dll" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+  </ItemGroup>
+
+</Project>
