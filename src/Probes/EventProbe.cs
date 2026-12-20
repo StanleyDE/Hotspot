@@ -27,12 +27,18 @@ namespace Hotspot.Probes
 
         private string _harmonyId;
 
-        public void Enable()
+        public void Enable() => Enable(true);
+
+        // Tests can't touch the game's event classes, so they register their own events.
+        internal static void Watch(LabEvent labEvent, string name) => Names[labEvent] = name;
+
+        internal void Enable(bool findGameEvents)
         {
             if (SortedHandlers == null)
                 throw new MissingMemberException(nameof(LabEvent), "SortedHandlers");
 
-            FindEvents();
+            if (findGameEvents)
+                FindEvents();
 
             _harmonyId = "hotspot.events";
             Harmony harmony = new Harmony(_harmonyId);
@@ -149,6 +155,7 @@ namespace Hotspot.Probes
         {
             return ev =>
             {
+                long heap = GC.GetTotalMemory(false);
                 long start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -160,7 +167,7 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    probe.Add(Stopwatch.GetTimestamp() - start);
+                    probe.Add(Stopwatch.GetTimestamp() - start, heap);
                 }
             };
         }
@@ -169,6 +176,7 @@ namespace Hotspot.Probes
         {
             return () =>
             {
+                long heap = GC.GetTotalMemory(false);
                 long start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -180,7 +188,7 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    probe.Add(Stopwatch.GetTimestamp() - start);
+                    probe.Add(Stopwatch.GetTimestamp() - start, heap);
                 }
             };
         }

@@ -106,6 +106,7 @@ namespace Hotspot.Probes
 
             public bool MoveNext()
             {
+                long heap = GC.GetTotalMemory(false);
                 long start = Stopwatch.GetTimestamp();
                 try
                 {
@@ -113,7 +114,7 @@ namespace Hotspot.Probes
                 }
                 finally
                 {
-                    _probe.Add(Stopwatch.GetTimestamp() - start);
+                    _probe.Add(Stopwatch.GetTimestamp() - start, heap);
                 }
             }
 
