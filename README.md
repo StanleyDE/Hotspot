@@ -83,9 +83,9 @@ Everything works from the Remote Admin console and the server console. Staff nee
 ## How it measures
 
 - **Events.** Every handler on a LabAPI event is wrapped in a timer, including the ones that subscribed before Hotspot loaded. Unsubscribing still works as before. If a handler throws, LabAPI's error line is written as usual and names the plugin that threw; the stack trace gets one extra line from Hotspot's wrapper.
-- **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC.
+- **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC. Coroutines wrapped in `CancelWith` or `PauseWith` are charged to the plugin that wrote the coroutine.
 - **Deep timing.** Harmony prefixes, postfixes and finalizers, and the update methods of plugin components, get a small timing patch of their own. Transpilers change the game's code directly and can't be timed apart from it.
-- **Memory.** Hotspot reads the managed heap size before and after each timed call. Mono under Unity doesn't report per-thread allocations, so this is the closest number there is. It counts what the heap grew by, which is a little more than the code asked for, because the GC rounds every object up.
+- **Memory.** Hotspot reads the managed heap size before and after each timed call. Mono under Unity doesn't report per-thread allocations, so this is the closest number there is. It counts what the heap grew by, which is a little more than the code asked for, because the GC rounds every object up. The heap is shared by the whole process, so allocations on other threads during the call count too, and a collection in the middle of a call hides what it allocated. Treat the numbers as an approximation that finds the big allocators.
 - **Frames.** A component measures the real time between two frames. Anything over `spike_threshold_ms` is kept with the five heaviest things that ran in it, the player count, how much the heap grew and whether a collection ran.
 - **Network.** Mirror reports every outgoing message to whoever listens. RPCs are shown by their method name.
 - **Wrong thread.** LabAPI and the game aren't thread safe. If an event fires from a background thread, Hotspot doesn't time it but counts it, and `hotspot top` marks the handler with `calls off the main thread`.
@@ -109,7 +109,7 @@ Things that do cost something, only when you ask for them:
 - `hotspot deep patches` freezes the server for a few milliseconds per patch method while it patches. On a server with hundreds of patches, do it when nobody is playing, or set `deep_timing_on_start`.
 - `hotspot network` makes Mirror box every outgoing message, which adds garbage. That's why it stops by itself.
 - `hotspot report` builds everything on the main thread and caused a 57 ms frame on the test server.
-- A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. Writing the file takes a moment at the end.
+- A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. The file is written on a background thread when the recording ends; the path shows up in the server console once it's done.
 
 Times of nested calls add up twice in `ms/s` per plugin: a patch that runs inside an event handler counts for both.
 
@@ -117,6 +117,7 @@ Times of nested calls add up twice in `ms/s` per plugin: a patch that runs insid
 
 - The game's own code outside coroutines, physics, and the network layer. A spike shows how much time went there as "more than a normal frame that Hotspot didn't see".
 - Harmony transpilers.
+- The conditions passed to `Timing.WaitUntilTrue` and `WaitUntilFalse`. MEC checks them every frame outside the coroutine, so that time isn't charged to anyone.
 - EXILED's own events. EXILED plugins that use them aren't timed per handler. Their coroutines are.
 - Time other threads spend, other than in `hotspot threads`.
 

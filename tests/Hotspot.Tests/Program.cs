@@ -22,6 +22,9 @@ namespace Hotspot.Tests
             Run("Percentiles over the frame window", Percentiles);
             Run("Json escaping in traces", JsonEscaping);
             Run("Event wrappers: priority order, unsubscribe, duplicates, disable", EventWrappers);
+            Run("Coroutine wrappers: the running inner coroutine is found", InnerCoroutineField);
+            Run("Event argument found on a subclass of LabEvent<T>", EventArgumentOfSubclass);
+            Run("Trace file from a handed-over buffer", TraceFile);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
@@ -159,6 +162,59 @@ namespace Hotspot.Tests
             order.Clear();
             waiting.Invoke();
             Check(order.Count == 0, "unsubscribing after the probe is gone works");
+        }
+
+        private static IEnumerator<float> Wrapper(IEnumerator<float> coroutine, Func<bool> condition)
+        {
+            while (!condition() && coroutine.MoveNext())
+                yield return coroutine.Current;
+        }
+
+        private static IEnumerator<float> Steps()
+        {
+            yield return 0f;
+        }
+
+        private static void InnerCoroutineField()
+        {
+            IEnumerator<float> inner = Steps();
+            IEnumerator<float> wrapper = Wrapper(inner, () => false);
+            System.Reflection.FieldInfo field = CoroutineProbe.InnerFieldOf(wrapper.GetType());
+            Check(field != null, "field found");
+            Check(!field.Name.StartsWith("<>3__"), "not the untouched copy: " + field.Name);
+            Check(ReferenceEquals(field.GetValue(wrapper), inner), "holds the inner coroutine");
+            Check(CoroutineProbe.InnerFieldOf(inner.GetType()) == null, "plain iterator has none");
+        }
+
+        private sealed class OwnEvent : LabEvent<EventArgs>
+        {
+        }
+
+        private static void EventArgumentOfSubclass()
+        {
+            Check(EventProbe.EventArgument(typeof(OwnEvent)) == typeof(EventArgs), "subclass");
+            Check(EventProbe.EventArgument(typeof(LabEvent<EventArgs>)) == typeof(EventArgs), "generic");
+            Check(EventProbe.EventArgument(typeof(LabEvent)) == null, "no arguments");
+        }
+
+        private static void TraceFile()
+        {
+            DirectoryInfo folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "hotspot-test-" + Guid.NewGuid().ToString("N")));
+            try
+            {
+                Probe probe = new Probe(ProbeKind.Event, "Owner\"x", "What");
+                Trace.Entry[] entries = { new Trace.Entry { Probe = probe, Start = 100, Ticks = 10 } };
+                string path = Trace.Write(folder, entries, 1, new List<(long, long)> { (90, 50) });
+                string text = File.ReadAllText(path);
+                Check(text.StartsWith("{\"displayTimeUnit\"") && text.EndsWith("]}"), "framed");
+                Check(text.Contains("\"cat\":\"Owner\\\"x\""), "escaped owner");
+                Check(text.Split(new[] { "\"ph\":\"X\"" }, StringSplitOptions.None).Length == 3, "one frame and one call");
+            }
+            finally
+            {
+                if (folder.Exists)
+                    folder.Delete(true);
+            }
         }
     }
 }
