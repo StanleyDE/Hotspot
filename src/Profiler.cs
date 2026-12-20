@@ -43,6 +43,7 @@ namespace Hotspot
             Frames.Reset();
             Spikes.Clear();
             Since.Restart();
+            Report.MarkReset();
         }
 
         public static double Seconds => Math.Max(Since.Elapsed.TotalSeconds, 0.001);
