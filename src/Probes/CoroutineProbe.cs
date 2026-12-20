@@ -1,0 +1,125 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+using HarmonyLib;
+using MEC;
+
+namespace Hotspot.Probes
+{
+    // MEC runs every coroutine from its own Update. To see who owns the work, each new
+    // coroutine is handed to MEC inside a wrapper that times every step.
+    internal sealed class CoroutineProbe
+    {
+        private static readonly Dictionary<Type, Probe> ByType = new Dictionary<Type, Probe>();
+        private static readonly Dictionary<Type, FieldInfo> DelegateField = new Dictionary<Type, FieldInfo>();
+        private static readonly Assembly Mec = typeof(Timing).Assembly;
+
+        private static bool _running;
+
+        private string _harmonyId;
+
+        public void Enable()
+        {
+            MethodInfo target = AccessTools.DeclaredMethod(typeof(Timing), "RunCoroutineInternal")
+                ?? throw new MissingMethodException(nameof(Timing), "RunCoroutineInternal");
+
+            if (target.GetParameters()[0].ParameterType != typeof(IEnumerator<float>))
+                throw new MissingMethodException(nameof(Timing), "RunCoroutineInternal(IEnumerator<float>, ...)");
+
+            _harmonyId = "hotspot.coroutines";
+            Harmony harmony = new Harmony(_harmonyId);
+            harmony.Patch(target, prefix: new HarmonyMethod(typeof(CoroutineProbe), nameof(Prefix)));
+            _running = true;
+        }
+
+        // Coroutines that are already running keep their wrapper and finish normally.
+        public void Disable()
+        {
+            _running = false;
+            if (_harmonyId != null)
+                new Harmony(_harmonyId).UnpatchAll(_harmonyId);
+        }
+
+        private static void Prefix(ref IEnumerator<float> coroutine)
+        {
+            if (_running && coroutine != null && !(coroutine is Timed))
+                coroutine = new Timed(coroutine, ProbeFor(coroutine));
+        }
+
+        private static Probe ProbeFor(IEnumerator<float> coroutine)
+        {
+            Type type = coroutine.GetType();
+
+            // MEC's own helpers like CallDelayed wrap a delegate. Charge the delegate's owner.
+            if (type.Assembly == Mec)
+            {
+                Delegate inner = InnerDelegate(type, coroutine);
+                if (inner != null)
+                    return Profiler.Get(ProbeKind.Coroutine, Owners.Of(inner.Method), "MEC " + Owners.Readable(type.Name) + " -> " + Owners.Describe(inner.Method));
+            }
+
+            if (ByType.TryGetValue(type, out Probe probe))
+                return probe;
+
+            string what = Owners.Readable(type) + "." + Owners.Readable(type.Name);
+            probe = Profiler.Get(ProbeKind.Coroutine, Owners.Of(type), what);
+            ByType[type] = probe;
+            return probe;
+        }
+
+        private static Delegate InnerDelegate(Type type, object instance)
+        {
+            if (!DelegateField.TryGetValue(type, out FieldInfo field))
+            {
+                field = null;
+                foreach (FieldInfo candidate in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    if (typeof(Delegate).IsAssignableFrom(candidate.FieldType))
+                    {
+                        field = candidate;
+                        break;
+                    }
+                }
+
+                DelegateField[type] = field;
+            }
+
+            return field?.GetValue(instance) as Delegate;
+        }
+
+        private sealed class Timed : IEnumerator<float>
+        {
+            private readonly IEnumerator<float> _inner;
+            private readonly Probe _probe;
+
+            public Timed(IEnumerator<float> inner, Probe probe)
+            {
+                _inner = inner;
+                _probe = probe;
+            }
+
+            public float Current => _inner.Current;
+
+            object IEnumerator.Current => _inner.Current;
+
+            public bool MoveNext()
+            {
+                long start = Stopwatch.GetTimestamp();
+                try
+                {
+                    return _inner.MoveNext();
+                }
+                finally
+                {
+                    _probe.Add(Stopwatch.GetTimestamp() - start);
+                }
+            }
+
+            public void Reset() => _inner.Reset();
+
+            public void Dispose() => _inner.Dispose();
+        }
+    }
+}
