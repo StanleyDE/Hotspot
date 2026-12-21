@@ -2,7 +2,7 @@
 
 ![Hotspot](docs/banner.svg)
 
-A LabAPI plugin for SCP: Secret Laboratory 15.0 that tells you what is slowing your server down. It times every event handler and coroutine, says which plugin each one belongs to, and keeps the slowest frames with a list of what ran in them. On request it also times Harmony patches, plugin components and network traffic, and records a timeline you can open in Perfetto.
+A LabAPI plugin for SCP: Secret Laboratory 15.0 that tells you what is slowing your server down. It times every event handler and coroutine, says which plugin each one belongs to, keeps the slowest frames with a list of what ran in them, and records a 30-minute frame-time timeline. On request it also times Harmony patches, plugin components and network traffic, writes traces for Perfetto, or uploads a report to the [web viewer](https://hotspot.enzoku.com).
 
 It's meant for server owners who want to know which plugin to blame for a laggy round, and for plugin developers who want to see what their code costs on a real server.
 
@@ -122,6 +122,14 @@ Outgoing traffic over 15 s, 40.0 KB/s in total:
      0.42       61 SubroutineMessage
      0.12       60 TimeSnapshotMessage
 ```
+
+## Web viewer
+
+Run `hotspot share` to get a link you can drop into Discord, or open any `report-*.txt` file locally at [hotspot.enzoku.com](https://hotspot.enzoku.com) (source in [StanleyDE/hotspot-web](https://github.com/StanleyDE/hotspot-web)). Everything parses in your browser unless you ask for a link; shared reports expire after 30 days.
+
+![Hotspot web viewer showing the frame-time timeline and per-plugin breakdown](docs/viewer.png)
+
+The viewer plots the 10-second frame-time and player timeline from `hotspot report` / `hotspot share`, lets you click straight into spikes, filters by plugin and compares two reports before and after a change.
 
 ## Commands
 
