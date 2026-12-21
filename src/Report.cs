@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -49,6 +50,7 @@ namespace Hotspot
             public DateTime At;
             public string GameVersion;
             public string LabApiVersion;
+            public string HotspotVersion;
             public double Seconds;
             public int Players;
             public int TargetFrameRate;
@@ -66,6 +68,8 @@ namespace Hotspot
             public int TimedMethods;
             public string Live;
             public string Entities;
+            public string Network;
+            public DateTime NetworkStarted;
             public List<ProbeSnapshot> Probes = new List<ProbeSnapshot>();
             public List<SpikeSnapshot> Spikes = new List<SpikeSnapshot>();
             public List<TimelineBucket> Timeline = new List<TimelineBucket>();
@@ -196,7 +200,7 @@ namespace Hotspot
 
         private static double GcPerMinute() => (GC.CollectionCount(0) - _gcAtReset) / Profiler.Seconds * 60;
 
-        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count);
+        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count, DateTime.Now);
 
         internal static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
         {
@@ -296,6 +300,7 @@ namespace Hotspot
                 At = DateTime.Now,
                 GameVersion = GameCore.Version.VersionString,
                 LabApiVersion = LabApi.Features.LabApiProperties.CurrentVersion.ToString(),
+                HotspotVersion = typeof(Report).Assembly.GetName().Version.ToString(3),
                 Seconds = Profiler.Seconds,
                 Players = Player.Count,
                 TargetFrameRate = Application.targetFrameRate,
@@ -313,6 +318,8 @@ namespace Hotspot
                 TimedMethods = MethodProbe.Count,
                 Live = Census.Line(Census.Take()),
                 Entities = Census.Details(),
+                Network = NetworkCapture.HasData ? NetworkCapture.Summary(50) : null,
+                NetworkStarted = NetworkCapture.Started,
                 Patches = CollectPatches(),
             };
 
@@ -335,7 +342,8 @@ namespace Hotspot
         {
             double seconds = Math.Max(snapshot.Seconds, 0.001);
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine($"Hotspot report, {snapshot.At:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine("Hotspot report, " + snapshot.At.ToString(DateAndTime, CultureInfo.InvariantCulture));
+            sb.AppendLine($"Hotspot {snapshot.HotspotVersion}");
             sb.AppendLine($"Game {snapshot.GameVersion}, LabAPI {snapshot.LabApiVersion}");
             sb.AppendLine();
             sb.AppendLine(FormatStatus(snapshot, seconds));
@@ -343,18 +351,25 @@ namespace Hotspot
             sb.AppendLine(FormatTop(snapshot.Probes, seconds, 50));
             sb.AppendLine();
             sb.AppendLine("Spikes, newest first:");
-            sb.AppendLine(FormatSpikes(snapshot.Spikes, snapshot.TimedMethods));
+            sb.AppendLine(FormatSpikes(snapshot.Spikes, snapshot.TimedMethods, snapshot.At));
             if (snapshot.Timeline != null && snapshot.Timeline.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine($"Timeline ({Hotspot.Timeline.DefaultBucketSeconds} s buckets, oldest first):");
-                sb.AppendLine(FormatTimeline(snapshot.Timeline));
+                sb.AppendLine(FormatTimeline(snapshot.Timeline, snapshot.At));
             }
             if (!string.IsNullOrEmpty(snapshot.Entities))
             {
                 sb.AppendLine();
                 sb.AppendLine("Objects and coroutines:");
                 sb.AppendLine(snapshot.Entities);
+            }
+
+            if (!string.IsNullOrEmpty(snapshot.Network))
+            {
+                sb.AppendLine();
+                sb.AppendLine($"Last network capture, started {Clock(snapshot.NetworkStarted, snapshot.At)}:");
+                sb.AppendLine(snapshot.Network);
             }
 
             sb.AppendLine();
@@ -473,7 +488,7 @@ namespace Hotspot
 
         internal const string DeepTip = "Tip: run 'hotspot deep on' to also time Harmony patches and Unity components.";
 
-        internal static string FormatSpikes(List<SpikeSnapshot> spikes, int timedMethods)
+        internal static string FormatSpikes(List<SpikeSnapshot> spikes, int timedMethods, DateTime now)
         {
             if (spikes.Count == 0)
                 return "No spikes yet.";
@@ -487,7 +502,7 @@ namespace Hotspot
                 if (!spike.Gc && spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
                     mostlyUnseen = true;
 
-                sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
+                sb.AppendLine($"{Clock(spike.At, now)}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
                 foreach (string line in spike.Top)
                     sb.AppendLine("    " + line);
                 sb.AppendLine($"    {unmeasured:0.0} ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)");
@@ -503,15 +518,23 @@ namespace Hotspot
             return sb.ToString().TrimEnd();
         }
 
-        internal static string FormatTimeline(List<TimelineBucket> buckets)
+        private const string TimeOnly = "HH:mm:ss";
+        private const string DateAndTime = "yyyy-MM-dd HH:mm:ss";
+
+        // An idling server adds no spikes or buckets, so the old ones can be from days ago.
+        // Invariant because some cultures write 12.00.00, which the web viewer doesn't read.
+        private static string Clock(DateTime at, DateTime now) => at.ToString(at.Date == now.Date ? TimeOnly : DateAndTime, CultureInfo.InvariantCulture);
+
+        internal static string FormatTimeline(List<TimelineBucket> buckets, DateTime now)
         {
             if (buckets == null || buckets.Count == 0)
                 return string.Empty;
 
+            string time = buckets[0].At.Date == now.Date ? TimeOnly : DateAndTime;
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("time      avg ms   max ms  players  gc  spikes");
+            sb.AppendLine("time".PadRight(time.Length) + "  avg ms   max ms  players  gc  spikes");
             foreach (TimelineBucket b in buckets)
-                sb.AppendLine($"{b.At:HH:mm:ss}  {b.AvgMs,6:0.00}  {b.MaxMs,7:0.0}  {b.Players,7}  {b.Gc,2}  {b.Spikes,6}");
+                sb.AppendLine($"{b.At.ToString(time, CultureInfo.InvariantCulture)}  {b.AvgMs,6:0.00}  {b.MaxMs,7:0.0}  {b.Players,7}  {b.Gc,2}  {b.Spikes,6}");
 
             return sb.ToString().TrimEnd();
         }

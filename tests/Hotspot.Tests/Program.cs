@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -45,6 +46,8 @@ namespace Hotspot.Tests
             Run("Spikes suggest deep timing once when most of a frame went unseen", DeepTipOnSpikes);
             Run("A slow frame is only blamed on what filled it", VerdictBlame);
             Run("A spike keeps what the timed calls took", SpikeFromProbes);
+            Run("Times from another day carry their date", DatedTimes);
+            Run("Report has the Hotspot version and the last network capture", VersionAndNetwork);
             Run("deep on turns on patches and components, deep off stops both", DeepArguments);
             Run("share normalizes URLs and reads JSON fields", ShareUrlAndJson);
             Run("share uploads a report and surfaces server errors", ShareUploadRoundtrip);
@@ -691,25 +694,25 @@ namespace Hotspot.Tests
         {
             // 100 ms frame, 10 ms timed, 20 ms normal: 70 ms unseen, more than half.
             List<Report.SpikeSnapshot> unseen = new List<Report.SpikeSnapshot> { Spike(100, 10), Spike(120, 5) };
-            string text = Report.FormatSpikes(unseen, 0);
+            string text = Report.FormatSpikes(unseen, 0, Noon);
             Check(Count(text, Report.DeepTip) == 1, "tip once for two spikes:\n" + text);
             Check(text.TrimEnd().EndsWith(Report.DeepTip), "tip comes after the spikes");
 
-            Check(!Report.FormatSpikes(unseen, 3).Contains("hotspot deep on"), "no tip while deep timing is on");
+            Check(!Report.FormatSpikes(unseen, 3, Noon).Contains("hotspot deep on"), "no tip while deep timing is on");
 
             // 100 ms frame, 40 ms timed: 40 ms unseen, under half.
-            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40) }, 0).Contains("hotspot deep on"), "no tip when most of the frame was timed");
+            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40) }, 0, Noon).Contains("hotspot deep on"), "no tip when most of the frame was timed");
 
             // Exactly half is not more than half.
-            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 30) }, 0).Contains("hotspot deep on"), "no tip at exactly half");
+            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 30) }, 0, Noon).Contains("hotspot deep on"), "no tip at exactly half");
 
-            Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40), Spike(100, 5) }, 0), Report.DeepTip) == 1, "one unseen spike among others is enough");
-            Check(Report.FormatSpikes(new List<Report.SpikeSnapshot>(), 0) == "No spikes yet.", "no tip without spikes");
+            Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { Spike(100, 40), Spike(100, 5) }, 0, Noon), Report.DeepTip) == 1, "one unseen spike among others is enough");
+            Check(Report.FormatSpikes(new List<Report.SpikeSnapshot>(), 0, Noon) == "No spikes yet.", "no tip without spikes");
 
             Report.SpikeSnapshot collected = Spike(100, 10);
             collected.Gc = true;
-            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { collected }, 0).Contains("hotspot deep on"), "no tip when a garbage collection ran in the spike");
-            Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { collected, Spike(100, 10) }, 0), Report.DeepTip) == 1, "but a spike without one still counts");
+            Check(!Report.FormatSpikes(new List<Report.SpikeSnapshot> { collected }, 0, Noon).Contains("hotspot deep on"), "no tip when a garbage collection ran in the spike");
+            Check(Count(Report.FormatSpikes(new List<Report.SpikeSnapshot> { collected, Spike(100, 10) }, 0, Noon), Report.DeepTip) == 1, "but a spike without one still counts");
 
             Report.Snapshot snapshot = new Report.Snapshot { At = new DateTime(2026, 12, 20, 12, 0, 0), Seconds = 10, Spikes = unseen };
             Check(Count(Report.Format(snapshot, new string[0]), Report.DeepTip) == 1, "report file has the tip under its spikes");
@@ -775,6 +778,43 @@ namespace Hotspot.Tests
         };
 
         private static string Stutter(Report.SpikeSnapshot last) => Report.Verdict(60, 60, 600, 1, Noon, last);
+
+        private static void DatedTimes()
+        {
+            Report.SpikeSnapshot today = Spike(100, 40);
+            Report.SpikeSnapshot yesterday = Spike(100, 40);
+            today.At = Noon.AddMinutes(-1);
+            yesterday.At = Noon.AddHours(-13);
+            string spikes = Report.FormatSpikes(new List<Report.SpikeSnapshot> { today, yesterday }, 0, Noon);
+            Check(spikes.StartsWith("11:59:00  100 ms"), "today stays short: " + spikes);
+            Check(spikes.Contains("\n2026-12-19 23:00:00  100 ms"), "yesterday has its date: " + spikes);
+
+            TimelineBucket At(DateTime at) => new TimelineBucket { At = at, Frames = 1, TotalMs = 17, MaxMs = 20 };
+            string[] rows = Report.FormatTimeline(new List<TimelineBucket> { At(Noon.AddHours(-13)), At(Noon) }, Noon).Replace("\r", string.Empty).Split('\n');
+            CultureInfo before = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo("fi-FI");
+            string finnish = Report.FormatSpikes(new List<Report.SpikeSnapshot> { today }, 0, Noon);
+            CultureInfo.CurrentCulture = before;
+            Check(finnish.StartsWith("11:59:00  "), "colons on a Finnish system: " + finnish);
+            Check(rows[1].StartsWith("2026-12-19 23:00:00  ") && rows[2].StartsWith("2026-12-20 12:00:00  "), "every row is dated once one needs it");
+            Check(rows[0].IndexOf("max ms") + 6 == rows[1].IndexOf("20.0") + 4, "columns still line up:\n" + rows[0] + "\n" + rows[1]);
+        }
+
+        private static void VersionAndNetwork()
+        {
+            Report.Snapshot snapshot = new Report.Snapshot { At = Noon, Seconds = 10, HotspotVersion = "9.8.7" };
+            string text = Report.Format(snapshot, new string[0]).Replace("\r", string.Empty);
+            Check(text.StartsWith("Hotspot report, 2026-12-20 12:00:00\nHotspot 9.8.7\nGame "), "version line");
+            Check(!text.Contains("network capture"), "no section without a capture");
+
+            snapshot.Network = "Outgoing traffic over 15 s, 40.0 KB/s in total:";
+            snapshot.NetworkStarted = Noon.AddMinutes(-3);
+            text = Report.Format(snapshot, new string[0]).Replace("\r", string.Empty);
+            Check(text.Contains("\nLast network capture, started 11:57:00:\nOutgoing traffic over 15 s, 40.0 KB/s in total:\n\nHarmony patches:"), "capture before the patches:\n" + text);
+
+            snapshot.NetworkStarted = Noon.AddDays(-1);
+            Check(Report.Format(snapshot, new string[0]).Contains("started 2026-12-19 12:00:00:"), "yesterday's capture has its date");
+        }
 
         private static void DeepArguments()
         {
@@ -900,7 +940,7 @@ namespace Hotspot.Tests
             Check(Math.Abs(snap[0].MaxMs - 86.0) < 0.001 && snap[0].Spikes == 1 && snap[0].Players == 14, "spike bucket stats");
             Check(snap[3].At == t0.AddSeconds(60) && snap[3].Players == 16, "current bucket included");
 
-            string formatted = Report.FormatTimeline(snap);
+            string formatted = Report.FormatTimeline(snap, t0);
             Check(formatted.Contains("time      avg ms   max ms  players  gc  spikes"), "header");
             Check(formatted.Contains("13:10:30   86.00     86.0       14   0       1"), "formatted spike row: " + formatted);
 

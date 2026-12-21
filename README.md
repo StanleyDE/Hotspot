@@ -159,7 +159,7 @@ Everything works from the Remote Admin console and the server console. Staff nee
 | `hotspot trace [s]` | Record every timed call for `s` seconds into a file you can open in [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app) |
 | `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it |
-| `hotspot report` | Write all of the above into a text file in the Hotspot config folder |
+| `hotspot report` | Write status, top 50, spikes, timeline, objects, patches, threads and the last network capture into a text file in the Hotspot config folder |
 | `hotspot share` | Upload a report to the web viewer and log a link. Only runs when you ask; clear `share_url` in the config to turn it off |
 | `hotspot reset` | Start measuring from zero. Do this right before you test something |
 
