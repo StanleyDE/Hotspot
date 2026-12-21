@@ -32,7 +32,7 @@ namespace Hotspot
             if (!Uri.TryCreate(trimmed, UriKind.Absolute, out Uri uri))
                 return null;
 
-            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            if ((uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) || string.IsNullOrEmpty(uri.Host))
                 return null;
 
             return trimmed.EndsWith("/api/reports", StringComparison.OrdinalIgnoreCase)
@@ -61,7 +61,10 @@ namespace Hotspot
                 }
                 catch (Exception e)
                 {
-                    Finished.Enqueue("[error] Couldn't share report: " + e.Message);
+                    string detail = e.InnerException != null && !string.IsNullOrEmpty(e.InnerException.Message)
+                        ? e.Message + " (" + e.InnerException.Message + ")"
+                        : e.Message;
+                    Finished.Enqueue("[error] Couldn't share report: " + detail);
                 }
             });
         }

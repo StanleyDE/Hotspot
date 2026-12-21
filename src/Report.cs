@@ -67,6 +67,7 @@ namespace Hotspot
             public string Entities;
             public List<ProbeSnapshot> Probes = new List<ProbeSnapshot>();
             public List<SpikeSnapshot> Spikes = new List<SpikeSnapshot>();
+            public List<TimelineBucket> Timeline = new List<TimelineBucket>();
             public List<KeyValuePair<string, List<string>>> Patches = new List<KeyValuePair<string, List<string>>>();
         }
 
@@ -282,6 +283,7 @@ namespace Hotspot
 
             snapshot.Probes.AddRange(Profiler.All.Select(Snap));
             snapshot.Spikes.AddRange(Spikes.Newest.Select(Snap));
+            snapshot.Timeline.AddRange(Hotspot.Timeline.Snapshot());
             return snapshot;
         }
 
@@ -307,6 +309,12 @@ namespace Hotspot
             sb.AppendLine();
             sb.AppendLine("Spikes, newest first:");
             sb.AppendLine(FormatSpikes(snapshot.Spikes, snapshot.TimedMethods));
+            if (snapshot.Timeline != null && snapshot.Timeline.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"Timeline ({Hotspot.Timeline.DefaultBucketSeconds} s buckets, oldest first):");
+                sb.AppendLine(FormatTimeline(snapshot.Timeline));
+            }
             if (!string.IsNullOrEmpty(snapshot.Entities))
             {
                 sb.AppendLine();
@@ -455,7 +463,8 @@ namespace Hotspot
             foreach (SpikeSnapshot spike in spikes)
             {
                 double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
-                if (spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
+                // A collection's pause lands in the unseen part too, but deep timing can't show it.
+                if (!spike.Gc && spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
                     mostlyUnseen = true;
 
                 sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
@@ -470,6 +479,19 @@ namespace Hotspot
             // already knows the command, and 'deep on' would at most add the rest.
             if (mostlyUnseen && timedMethods == 0)
                 sb.AppendLine(DeepTip);
+
+            return sb.ToString().TrimEnd();
+        }
+
+        internal static string FormatTimeline(List<TimelineBucket> buckets)
+        {
+            if (buckets == null || buckets.Count == 0)
+                return string.Empty;
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("time      avg ms   max ms  players  gc  spikes");
+            foreach (TimelineBucket b in buckets)
+                sb.AppendLine($"{b.At:HH:mm:ss}  {b.AvgMs,6:0.00}  {b.MaxMs,7:0.0}  {b.Players,7}  {b.Gc,2}  {b.Spikes,6}");
 
             return sb.ToString().TrimEnd();
         }

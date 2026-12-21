@@ -76,7 +76,7 @@ Most expensive over 22 s, by max ms:
     0.0 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
 ```
 
-Without deep timing, the same postfix spike is mostly time Hotspot didn't see. If that's more than half of a slow frame, the list ends with a pointer to `hotspot deep on`:
+Without deep timing, the same postfix spike is mostly time Hotspot didn't see. If that's more than half of a slow frame and no garbage collection ran in it, the list ends with a pointer to `hotspot deep on`:
 
 ```
 > hotspot spikes
