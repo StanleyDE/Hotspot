@@ -36,6 +36,7 @@ namespace Hotspot
             public double FrameMs;
             public double MeasuredMs;
             public double BudgetMs;
+            public double TopMs;
             public int Players;
             public bool Gc;
             public long AllocatedBytes;
@@ -80,7 +81,8 @@ namespace Hotspot
             double tps = avg > 0 ? 1000 / avg : 0;
             StringBuilder sb = new StringBuilder();
 
-            sb.AppendLine(Verdict(tps));
+            Spike last = Spikes.Newest.FirstOrDefault();
+            sb.AppendLine(Verdict(tps, Application.targetFrameRate, Frames.Filled, Frames.Slow, DateTime.Now, last == null ? null : Snap(last)));
             sb.AppendLine();
             sb.AppendLine($"Measuring for {Duration(Profiler.Seconds)}. {Player.Count} players.");
             sb.AppendLine($"Tick rate {tps:0.0} of {Application.targetFrameRate} ({Frames.Filled} frames in the last minute)");
@@ -116,26 +118,58 @@ namespace Hotspot
         }
 
         // One line an admin can act on without reading the rest.
-        private static string Verdict(double tps)
+        internal static string Verdict(double tps, int target, int frames, long slow, DateTime now, SpikeSnapshot last)
         {
-            int target = Application.targetFrameRate;
-            Spike last = Spikes.Newest.FirstOrDefault();
-            string culprit = last != null && last.Top.Count > 0 ? Culprit(last.Top[0]) : null;
+            bool blamed = last != null && HasCulprit(last);
 
-            if (Frames.Filled >= 60 && target > 0 && tps < target * 0.95)
-                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (culprit != null ? $" The last slow frame was mostly {culprit}." : string.Empty);
+            if (frames >= 60 && target > 0 && tps < target * 0.95)
+                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (blamed ? $" The last slow frame was mostly {Culprit(last)}." : string.Empty);
 
-            if (last != null && (DateTime.Now - last.At).TotalMinutes < 5)
-                return $"Stuttering: {Frames.Slow} slow frame{(Frames.Slow == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms)." + (culprit != null ? $" Mostly {culprit}." : " Nothing Hotspot times ran in it, see 'hotspot spikes'.");
+            if (last != null && (now - last.At).TotalMinutes < 5)
+            {
+                return $"Stuttering: {slow} slow frame{(slow == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms). "
+                    + (blamed ? $"Mostly {Culprit(last)}." : $"{NoCulprit(last)}, see 'hotspot spikes'.")
+                    + (last.Gc ? " A garbage collection ran in that frame." : string.Empty);
+            }
 
             return "Running smoothly.";
         }
 
-        // "80.6 ms  HotspotLab  ServerEvents..." -> "HotspotLab (ServerEvents...)"
-        private static string Culprit(string line)
+        internal static string SpikeWarning(SpikeSnapshot spike)
         {
-            string[] parts = line.Split(new[] { "  " }, 3, StringSplitOptions.None);
-            return parts.Length == 3 ? $"{parts[1]} ({parts[2]})" : line;
+            string cause = NoCulprit(spike);
+            cause = HasCulprit(spike) ? "biggest: " + spike.Top[0] : char.ToLowerInvariant(cause[0]) + cause.Substring(1);
+            return $"Frame took {spike.FrameMs:0} ms ({spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}), {cause}. Run 'hotspot spikes' for details.";
+        }
+
+        // Something always tops the list, even in a frame the game itself held up for seconds.
+        // It only gets the blame for at least half of the time over a normal frame, and only if
+        // the other timed calls together took no longer.
+        internal static bool HasCulprit(SpikeSnapshot spike)
+        {
+            return spike.TopMs > 0 && spike.TopMs * 2 >= Math.Max(Excess(spike), spike.MeasuredMs);
+        }
+
+        // With a threshold close to or below a normal frame there is hardly any time over it,
+        // and the smallest call would fill half of that.
+        private static double Excess(SpikeSnapshot spike) => Math.Max(spike.FrameMs - spike.BudgetMs, spike.FrameMs * 0.2);
+
+        private static string NoCulprit(SpikeSnapshot spike)
+        {
+            if (spike.Top.Count == 0)
+                return "Nothing Hotspot times ran in it";
+            if (spike.MeasuredMs * 2 >= Excess(spike))
+                return "No single call stands out";
+            return Unseen(spike) * 2 > Excess(spike) ? "Mostly things Hotspot doesn't time" : "Barely longer than a normal frame";
+        }
+
+        private static double Unseen(SpikeSnapshot spike) => Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+
+        // "80.6 ms  HotspotLab  ServerEvents..." -> "HotspotLab (ServerEvents...), 80.6 ms"
+        private static string Culprit(SpikeSnapshot spike)
+        {
+            string[] parts = spike.Top[0].Split(new[] { "  " }, 3, StringSplitOptions.None);
+            return parts.Length == 3 ? $"{parts[1]} ({parts[2]}), {parts[0]}" : spike.Top[0];
         }
 
         public static string Top(int count, string owner, TopOrder order)
@@ -164,12 +198,13 @@ namespace Hotspot
 
         public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count);
 
-        private static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
+        internal static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
         {
             At = s.At,
             FrameMs = s.FrameMs,
             MeasuredMs = s.MeasuredMs,
             BudgetMs = s.BudgetMs,
+            TopMs = s.TopMs,
             Players = s.Players,
             Gc = s.Gc,
             AllocatedBytes = s.AllocatedBytes,
@@ -335,7 +370,7 @@ namespace Hotspot
             double tps = snapshot.AvgMs > 0 ? 1000 / snapshot.AvgMs : 0;
             StringBuilder sb = new StringBuilder();
 
-            sb.AppendLine(Verdict(snapshot, tps));
+            sb.AppendLine(Verdict(tps, snapshot.TargetFrameRate, snapshot.FramesFilled, snapshot.SlowFrames, snapshot.At, snapshot.Spikes.FirstOrDefault()));
             sb.AppendLine();
             sb.AppendLine($"Measuring for {Duration(seconds)}. {snapshot.Players} players.");
             sb.AppendLine($"Tick rate {tps:0.0} of {snapshot.TargetFrameRate} ({snapshot.FramesFilled} frames in the last minute)");
@@ -373,21 +408,6 @@ namespace Hotspot
             sb.AppendLine("More: hotspot spikes, hotspot top, hotspot entities, hotspot help");
 
             return sb.ToString().TrimEnd();
-        }
-
-        private static string Verdict(Snapshot snapshot, double tps)
-        {
-            int target = snapshot.TargetFrameRate;
-            SpikeSnapshot last = snapshot.Spikes.FirstOrDefault();
-            string culprit = last != null && last.Top.Count > 0 ? Culprit(last.Top[0]) : null;
-
-            if (snapshot.FramesFilled >= 60 && target > 0 && tps < target * 0.95)
-                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (culprit != null ? $" The last slow frame was mostly {culprit}." : string.Empty);
-
-            if (last != null && (snapshot.At - last.At).TotalMinutes < 5)
-                return $"Stuttering: {snapshot.SlowFrames} slow frame{(snapshot.SlowFrames == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms)." + (culprit != null ? $" Mostly {culprit}." : " Nothing Hotspot times ran in it, see 'hotspot spikes'.");
-
-            return "Running smoothly.";
         }
 
         internal static string FormatTop(List<ProbeSnapshot> probes, double seconds, int count, TopOrder order = TopOrder.Time, string owner = null)
@@ -462,7 +482,7 @@ namespace Hotspot
             bool mostlyUnseen = false;
             foreach (SpikeSnapshot spike in spikes)
             {
-                double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+                double unmeasured = Unseen(spike);
                 // A GC pause is unseen time too, but deep timing wouldn't explain it.
                 if (!spike.Gc && spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
                     mostlyUnseen = true;
