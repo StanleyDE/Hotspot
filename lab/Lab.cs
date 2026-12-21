@@ -33,7 +33,7 @@ namespace HotspotLab
         public override string Name => "HotspotLab";
         public override string Description => "Hotspot test plugin";
         public override string Author => "StanleyDE";
-        public override Version Version => new Version(1, 2, 1);
+        public override Version Version => new Version(1, 3, 0);
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 
         private Harmony _nested;
