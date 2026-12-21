@@ -32,6 +32,7 @@ namespace Hotspot
             "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30), or show the last capture\n" +
             "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
             "hotspot report          writes all of the above to a file\n" +
+            "hotspot share           uploads a report to the web viewer and logs a link\n" +
             "hotspot reset           starts measuring from zero";
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
@@ -115,6 +116,23 @@ namespace Hotspot
                 case "report":
                     Report.WriteInBackground(plugin.ReportFolder);
                     response = "Writing report in the background. The file path shows up in the server console when it's done.";
+                    return true;
+
+                case "share":
+                    if (string.IsNullOrWhiteSpace(plugin.Config.ShareUrl))
+                    {
+                        response = "Sharing is turned off in config.yml (share_url is empty).";
+                        return false;
+                    }
+
+                    if (Share.NormalizeEndpoint(plugin.Config.ShareUrl) == null)
+                    {
+                        response = "share_url in config.yml isn't a valid http/https URL.";
+                        return false;
+                    }
+
+                    Share.UploadInBackground(plugin.Config.ShareUrl);
+                    response = "Uploading report in the background. The link shows up in the server console when it's done.";
                     return true;
 
                 case "reset":

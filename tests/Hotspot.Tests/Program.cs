@@ -44,6 +44,9 @@ namespace Hotspot.Tests
             Run("top sorts by ms/s, max, alloc and calls", TopSortModes);
             Run("Spikes suggest deep timing once when most of a frame went unseen", DeepTipOnSpikes);
             Run("deep on turns on patches and components, deep off stops both", DeepArguments);
+            Run("share normalizes URLs and reads JSON fields", ShareUrlAndJson);
+            Run("share uploads a report and surfaces server errors", ShareUploadRoundtrip);
+            Run("timeline buckets frames, wraps ring buffer, and formats report", TimelineRingBufferAndReport);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
@@ -727,6 +730,133 @@ namespace Hotspot.Tests
         private static string Rows(string top)
         {
             return string.Join(",", top.Split('\n').Skip(2).Select(l => l.TrimEnd().Split(new[] { "  " }, StringSplitOptions.RemoveEmptyEntries).Last()));
+        }
+
+        private static void ShareUrlAndJson()
+        {
+            Check(Share.NormalizeEndpoint("https://hotspot.enzoku.com") == "https://hotspot.enzoku.com/api/reports", "plain origin");
+            Check(Share.NormalizeEndpoint("https://hotspot.enzoku.com/") == "https://hotspot.enzoku.com/api/reports", "trailing slash");
+            Check(Share.NormalizeEndpoint("http://127.0.0.1:8787/api/reports") == "http://127.0.0.1:8787/api/reports", "already full path");
+            Check(Share.NormalizeEndpoint("") == null && Share.NormalizeEndpoint("   ") == null, "empty disables sharing");
+            Check(Share.NormalizeEndpoint("file:///C:/temp") == null && Share.NormalizeEndpoint("not a url") == null, "rejects non-http schemes");
+
+            string ok = "{\"id\":\"ab12cd34\",\"url\":\"https:\\/\\/hotspot.enzoku.com\\/ab12cd34\",\"bytes\":123}";
+            Check(Share.ExtractJsonString(ok, "url") == "https://hotspot.enzoku.com/ab12cd34", "reads escaped url");
+            Check(Share.ExtractJsonString(ok, "id") == "ab12cd34", "reads id");
+            Check(Share.ExtractJsonString("{\"error\":\"Rate limit exceeded.\"}", "error") == "Rate limit exceeded.", "reads error");
+            Check(Share.ExtractJsonString(ok, "missing") == null, "missing key is null");
+        }
+
+        private static void ShareUploadRoundtrip()
+        {
+            int port;
+            using (System.Net.Sockets.TcpListener probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            string prefix = $"http://127.0.0.1:{port}/";
+            string receivedBody = null;
+            int requestCount = 0;
+
+            using (System.Net.HttpListener listener = new System.Net.HttpListener())
+            {
+                listener.Prefixes.Add(prefix);
+                listener.Start();
+
+                Thread server = new Thread(() =>
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        System.Net.HttpListenerContext ctx = listener.GetContext();
+                        requestCount++;
+                        using (StreamReader reader = new StreamReader(ctx.Request.InputStream, System.Text.Encoding.UTF8))
+                            receivedBody = reader.ReadToEnd();
+
+                        byte[] responseBytes;
+                        if (i == 0)
+                        {
+                            ctx.Response.StatusCode = 201;
+                            responseBytes = System.Text.Encoding.UTF8.GetBytes("{\"id\":\"demo1234\",\"url\":\"http://127.0.0.1/demo1234\"}");
+                        }
+                        else
+                        {
+                            ctx.Response.StatusCode = 429;
+                            responseBytes = System.Text.Encoding.UTF8.GetBytes("{\"error\":\"Rate limit exceeded.\"}");
+                        }
+
+                        ctx.Response.ContentType = "application/json";
+                        ctx.Response.OutputStream.Write(responseBytes, 0, responseBytes.Length);
+                        ctx.Response.Close();
+                    }
+                });
+                server.IsBackground = true;
+                server.Start();
+
+                string endpoint = Share.NormalizeEndpoint(prefix);
+                string url = Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:00\n");
+                Check(url == "http://127.0.0.1/demo1234", "returned url: " + url);
+                Check(receivedBody != null && receivedBody.StartsWith("Hotspot report,", StringComparison.Ordinal), "body posted");
+
+                string failure = null;
+                try
+                {
+                    Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:01\n");
+                }
+                catch (InvalidOperationException e)
+                {
+                    failure = e.Message;
+                }
+
+                server.Join(3000);
+                Check(requestCount == 2, "both requests handled");
+                Check(failure != null && failure.Contains("429") && failure.Contains("Rate limit exceeded."), "surfaces status and error: " + failure);
+            }
+        }
+
+        private static void TimelineRingBufferAndReport()
+        {
+            TimelineBuffer buf = new TimelineBuffer(bucketSeconds: 10, capacity: 3);
+            DateTime t0 = new DateTime(2026, 12, 21, 13, 10, 0);
+
+            // Two frames in the same 10 s bucket.
+            buf.Add(t0.AddSeconds(1), 16.0, 10, gcRan: false, slow: false);
+            buf.Add(t0.AddSeconds(7), 24.0, 12, gcRan: true, slow: false);
+
+            // Gap of 20 s (e.g. IdleMode), then a slow frame in a later bucket.
+            buf.Add(t0.AddSeconds(32), 86.0, 14, gcRan: false, slow: true);
+
+            // Push 3 more buckets so the ring buffer (capacity 3) drops the oldest completed bucket.
+            buf.Add(t0.AddSeconds(41), 15.0, 14, gcRan: false, slow: false);
+            buf.Add(t0.AddSeconds(51), 16.0, 15, gcRan: false, slow: false);
+            buf.Add(t0.AddSeconds(61), 17.0, 16, gcRan: false, slow: false);
+
+            List<TimelineBucket> snap = buf.Snapshot();
+            // 3 completed (30s, 40s, 50s) + 1 current (60s) = 4; oldest (00s) was dropped.
+            Check(snap.Count == 4, "wrapped count: " + snap.Count);
+            Check(snap[0].At == t0.AddSeconds(30), "oldest kept is 13:10:30: " + snap[0].At.ToString("HH:mm:ss"));
+            Check(Math.Abs(snap[0].MaxMs - 86.0) < 0.001 && snap[0].Spikes == 1 && snap[0].Players == 14, "spike bucket stats");
+            Check(snap[3].At == t0.AddSeconds(60) && snap[3].Players == 16, "current bucket included");
+
+            string formatted = Report.FormatTimeline(snap);
+            Check(formatted.Contains("time      avg ms   max ms  players  gc  spikes"), "header");
+            Check(formatted.Contains("13:10:30   86.00     86.0       14   0       1"), "formatted spike row: " + formatted);
+
+            Report.Snapshot reportSnap = new Report.Snapshot
+            {
+                At = t0.AddSeconds(65),
+                GameVersion = "15.0.0",
+                LabApiVersion = "2.0.0",
+                Seconds = 65,
+                TargetFrameRate = 60,
+                Timeline = snap,
+            };
+            string full = Report.Format(reportSnap, Array.Empty<string>());
+            Check(full.Contains("Timeline (10 s buckets, oldest first):"), "section in full report");
+
+            buf.Clear();
+            Check(buf.Count == 0 && buf.Snapshot().Count == 0, "clear empties timeline");
         }
     }
 }

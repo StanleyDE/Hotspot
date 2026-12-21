@@ -76,7 +76,7 @@ Most expensive over 22 s, by max ms:
     0.0 ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)
 ```
 
-Without deep timing, the same postfix spike is mostly time Hotspot didn't see. If that's more than half of a slow frame, the list ends with a pointer to `hotspot deep on`:
+Without deep timing, the same postfix spike is mostly time Hotspot didn't see. If that's more than half of a slow frame and no garbage collection ran in it, the list ends with a pointer to `hotspot deep on`:
 
 ```
 > hotspot spikes
@@ -143,6 +143,7 @@ Everything works from the Remote Admin console and the server console. Staff nee
 | `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it |
 | `hotspot report` | Write all of the above into a text file in the Hotspot config folder |
+| `hotspot share` | Upload a report to the web viewer and log a link. Only runs when you ask; clear `share_url` in the config to turn it off |
 | `hotspot reset` | Start measuring from zero. Do this right before you test something |
 
 ## How it measures
@@ -179,6 +180,7 @@ Things that do cost something, only when you ask for them:
 - `hotspot deep patches` (and `deep on`) freezes the server for a few milliseconds per patch method while it patches. On a server with hundreds of patches, do it when nobody is playing, or set `deep_timing_on_start`.
 - `hotspot network` makes Mirror box every outgoing message, which adds garbage. That's why it stops by itself.
 - `hotspot report` takes a quick snapshot on the main thread, then samples threads, formats and writes the file on a background thread. The path shows up in the server console once it's done.
+- `hotspot share` does the same and posts the text to `share_url` (no player names or IPs; stored for 30 days on `hotspot.enzoku.com`). Nothing is uploaded unless you run the command.
 - A trace holds up to about 500 000 calls in a 12 MB buffer, allocated the first time you record one. The file is written on a background thread when the recording ends; the path shows up in the server console once it's done.
 
 The freeze watchdog is one sleeping thread that wakes four times a second. After a freeze it samples thread CPU for one second, so the file shows whether the main thread was spinning or waiting.
@@ -227,6 +229,7 @@ owner:
 | `log_spikes` | `true` | One console line per spike, at most every 10 seconds |
 | `freeze_seconds` | `3` | Write a freeze file when no frame ends for this long. `0` turns it off |
 | `report_on_round_end` | `false` | Write a report file at the end of every round |
+| `share_url` | `https://hotspot.enzoku.com` | Where `hotspot share` uploads reports. Leave empty to disable it |
 
 If a game update changes something Hotspot relies on, that part turns itself off and logs a warning. The rest keeps working.
 

@@ -69,6 +69,7 @@ namespace Hotspot
             AllocatedBytes = 0;
             ResetVersion++;
             Alloc.ResetBaseline();
+            Timeline.Clear();
         }
 
         public static int Filled => _filled;
@@ -237,6 +238,7 @@ namespace Hotspot
 
                 bool slow = ms >= Config.SpikeThresholdMs;
                 Frames.Add((float)ms, slow);
+                Timeline.Add(DateTime.Now, ms, Player.Count, gcRan, slow);
 
                 if (slow)
                     Record(ms, gcRan, allocated);
@@ -258,6 +260,9 @@ namespace Hotspot
 
             while (Report.TryTakeMessage(out string reportMessage))
                 LogBackground(reportMessage);
+
+            while (Share.TryTakeMessage(out string shareMessage))
+                LogBackground(shareMessage);
 
             while (Watchdog.TryTakeMessage(out string freezeMessage))
                 LogBackground(freezeMessage);
