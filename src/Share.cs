@@ -56,8 +56,10 @@ namespace Hotspot
                 {
                     List<string> threads = Threads.Sample(40);
                     string text = Report.Format(snapshot, threads);
-                    string url = Upload(endpoint, text);
+                    (string url, string deleteUrl) = Upload(endpoint, text);
                     Finished.Enqueue("Report shared: " + url);
+                    if (!string.IsNullOrEmpty(deleteUrl))
+                        Finished.Enqueue("To take it down again, open this link and press Delete report (keep it to yourself): " + deleteUrl);
                 }
                 catch (Exception e)
                 {
@@ -69,7 +71,7 @@ namespace Hotspot
             });
         }
 
-        internal static string Upload(string endpoint, string text)
+        internal static (string Url, string DeleteUrl) Upload(string endpoint, string text)
         {
             using (StringContent content = new StringContent(text, Encoding.UTF8, "text/plain"))
             using (HttpResponseMessage response = Http.PostAsync(endpoint, content).GetAwaiter().GetResult())
@@ -87,7 +89,7 @@ namespace Hotspot
                 if (string.IsNullOrEmpty(url))
                     throw new InvalidOperationException("server response didn't include a report URL");
 
-                return url;
+                return (url, ExtractJsonString(body, "deleteUrl"));
             }
         }
 

@@ -134,7 +134,7 @@ Outgoing traffic over 15 s, 40.0 KB/s in total:
 
 ## Web viewer
 
-Run `hotspot share` to get a link you can drop into Discord, or open any `report-*.txt` file locally at [hotspot.enzoku.com](https://hotspot.enzoku.com) (source in [StanleyDE/hotspot-web](https://github.com/StanleyDE/hotspot-web)). Everything parses in your browser unless you ask for a link; shared reports expire after 30 days.
+Run `hotspot share` to get a link you can drop into Discord, or open any `report-*.txt` file locally at [hotspot.enzoku.com](https://hotspot.enzoku.com) (source in [StanleyDE/hotspot-web](https://github.com/StanleyDE/hotspot-web)). Everything parses in your browser unless you ask for a link; shared reports expire after 30 days. `hotspot share` also logs a link to delete the report earlier.
 
 ![Hotspot web viewer showing the frame-time timeline and per-plugin breakdown](docs/viewer.png)
 
@@ -160,7 +160,7 @@ Everything works from the Remote Admin console and the server console. Staff nee
 | `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it |
 | `hotspot report` | Write status, top 50, spikes, timeline, objects, patches, threads and the last network capture into a text file in the Hotspot config folder |
-| `hotspot share` | Upload a report to the web viewer and log a link. Only runs when you ask; clear `share_url` in the config to turn it off |
+| `hotspot share` | Upload a report to the web viewer and log a link, plus a second one for deleting it again. Only runs when you ask; clear `share_url` in the config to turn it off |
 | `hotspot reset` | Start measuring from zero. Do this right before you test something |
 
 ## How it measures

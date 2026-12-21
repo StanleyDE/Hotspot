@@ -868,7 +868,7 @@ namespace Hotspot.Tests
 
                 Thread server = new Thread(() =>
                 {
-                    for (int i = 0; i < 2; i++)
+                    for (int i = 0; i < 3; i++)
                     {
                         System.Net.HttpListenerContext ctx = listener.GetContext();
                         requestCount++;
@@ -877,6 +877,11 @@ namespace Hotspot.Tests
 
                         byte[] responseBytes;
                         if (i == 0)
+                        {
+                            ctx.Response.StatusCode = 201;
+                            responseBytes = System.Text.Encoding.UTF8.GetBytes("{\"id\":\"demo1234\",\"url\":\"http://127.0.0.1/demo1234\",\"deleteUrl\":\"http://127.0.0.1/demo1234#delete=abc\"}");
+                        }
+                        else if (i == 1)
                         {
                             ctx.Response.StatusCode = 201;
                             responseBytes = System.Text.Encoding.UTF8.GetBytes("{\"id\":\"demo1234\",\"url\":\"http://127.0.0.1/demo1234\"}");
@@ -896,9 +901,13 @@ namespace Hotspot.Tests
                 server.Start();
 
                 string endpoint = Share.NormalizeEndpoint(prefix);
-                string url = Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:00\n");
+                (string url, string deleteUrl) = Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:00\n");
                 Check(url == "http://127.0.0.1/demo1234", "returned url: " + url);
+                Check(deleteUrl == "http://127.0.0.1/demo1234#delete=abc", "returned delete link: " + deleteUrl);
                 Check(receivedBody != null && receivedBody.StartsWith("Hotspot report,", StringComparison.Ordinal), "body posted");
+
+                (url, deleteUrl) = Share.Upload(endpoint, "Hotspot report, 2026-12-20 20:00:00\n");
+                Check(url == "http://127.0.0.1/demo1234" && deleteUrl == null, "a server without delete links still works");
 
                 string failure = null;
                 try
@@ -911,7 +920,7 @@ namespace Hotspot.Tests
                 }
 
                 server.Join(3000);
-                Check(requestCount == 2, "both requests handled");
+                Check(requestCount == 3, "all requests handled");
                 Check(failure != null && failure.Contains("429") && failure.Contains("Rate limit exceeded."), "surfaces status and error: " + failure);
             }
         }

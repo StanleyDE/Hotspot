@@ -32,7 +32,7 @@ namespace Hotspot
             "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30), or show the last capture\n" +
             "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
             "hotspot report          writes everything measured so far to a file, with the last network capture if there is one\n" +
-            "hotspot share           uploads a report to the web viewer and logs a link\n" +
+            "hotspot share           uploads a report to the web viewer and logs a link, plus one to delete it again\n" +
             "hotspot reset           starts measuring from zero";
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
