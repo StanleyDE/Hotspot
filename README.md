@@ -16,22 +16,31 @@ All output below is real. It comes from a test server running Hotspot next to `H
 
 ```
 > hotspot
-Stuttering: 1 slow frame since measuring started, the last at 15:42:18 (98 ms). Mostly HotspotLab (ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted).
+Stuttering: 1 slow frame since measuring started, the last at 00:01:43 (97 ms). Mostly HotspotLab (ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted), 80.3 ms.
 
-Measuring for 11 s. 0 players.
-Tick rate 60.0 of 60 (663 frames in the last minute)
-Frame time avg 16.67 ms, p95 17.29 ms, p99 19.83 ms, worst ever 26 ms
-Spikes over the threshold: 0
-Managed memory 141 MB, 94 garbage collections since start
-Heap grows by about 40433 KB/s, 86.9 collections per minute
-Watching 19 event handlers
+Measuring for 13 s. 20 players.
+Tick rate 58.4 of 60 (764 frames in the last minute)
+Frame time avg 17.12 ms, p95 19.73 ms, p99 27.74 ms, worst ever 97 ms
+Spikes over the threshold: 1
+Managed memory 164 MB, 97 garbage collections since start
+Heap grows by about 47397 KB/s, 96.3 collections per minute
+Watching 7 event handlers
+Live: 868 networked objects, 0 ragdolls, 397 pickups, 0 toys, 5 coroutines
+
 Main thread time per second, by plugin:
-    33.68 ms/s  HotspotLab
-     0.04 ms/s  SCP:SL
+    50.32 ms/s  HotspotLab
+     0.16 ms/s  SCP:SL
      0.00 ms/s  Hotspot
+
+Heaviest single things:
+    27.56 ms/s, max 12.1 ms  HotspotLab  LabPlugin.AllocLoop
+    16.61 ms/s, max 0.6 ms  HotspotLab  LabPlugin.BusyLoop
+     6.13 ms/s, max 80.3 ms  HotspotLab  ServerEvents.CommandExecuted -> LabPlugin.OnCommandExecuted
+
+More: hotspot spikes, hotspot top, hotspot entities, hotspot help
 ```
 
-`ms/s` is how many milliseconds of main thread time something takes per second. At 60 ticks a second the server has 1000 ms/s, so 33 ms/s is about 3% of it. The numbers that players feel are the spikes, not the averages.
+`ms/s` is how many milliseconds of main thread time something takes per second. At 60 ticks a second the server has 1000 ms/s, so 50 ms/s is about 5% of it. The numbers that players feel are the spikes, not the averages.
 
 ![Main thread time per call](docs/per-plugin.svg)
 
@@ -125,7 +134,7 @@ Outgoing traffic over 15 s, 40.0 KB/s in total:
 
 ## Web viewer
 
-Run `hotspot share` to get a link you can drop into Discord, or open any `report-*.txt` file locally at [hotspot.enzoku.com](https://hotspot.enzoku.com) (source in [StanleyDE/hotspot-web](https://github.com/StanleyDE/hotspot-web)). Everything parses in your browser unless you ask for a link; shared reports expire after 30 days.
+Run `hotspot share` to get a link you can drop into Discord, or open any `report-*.txt` file locally at [hotspot.enzoku.com](https://hotspot.enzoku.com) (source in [StanleyDE/hotspot-web](https://github.com/StanleyDE/hotspot-web)). Everything parses in your browser unless you ask for a link; shared reports expire after 30 days. `hotspot share` also logs a link to delete the report earlier.
 
 ![Hotspot web viewer showing the frame-time timeline and per-plugin breakdown](docs/viewer.png)
 
@@ -150,8 +159,8 @@ Everything works from the Remote Admin console and the server console. Staff nee
 | `hotspot trace [s]` | Record every timed call for `s` seconds into a file you can open in [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app) |
 | `hotspot patches [plugin]` | List every Harmony patch, grouped by the plugin that owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it |
-| `hotspot report` | Write all of the above into a text file in the Hotspot config folder |
-| `hotspot share` | Upload a report to the web viewer and log a link. Only runs when you ask; clear `share_url` in the config to turn it off |
+| `hotspot report` | Write status, top 50, spikes, timeline, objects, patches, threads and the last network capture into a text file in the Hotspot config folder |
+| `hotspot share` | Upload a report to the web viewer and log a link, plus a second one for deleting it again. Only runs when you ask; clear `share_url` in the config to turn it off |
 | `hotspot reset` | Start measuring from zero. Do this right before you test something |
 
 ## How it measures
@@ -195,7 +204,7 @@ The freeze watchdog is one sleeping thread that wakes four times a second. After
 
 ## What it can't see
 
-- The game's own code outside coroutines, physics, and the network layer. A spike shows how much time went there as "more than a normal frame that Hotspot didn't see".
+- The game's own code outside coroutines, physics, and the network layer. A spike shows how much time went there as "more than a normal frame that Hotspot didn't see". If that was most of the frame, `hotspot` and the console warning name no plugin for it.
 - Harmony transpilers.
 - The conditions passed to `Timing.WaitUntilTrue` and `WaitUntilFalse`. MEC checks them every frame outside the coroutine, so that time isn't charged to anyone.
 - EXILED's own events. EXILED plugins that use them aren't timed per handler. Their coroutines are.
@@ -211,7 +220,7 @@ Download the zip from the releases page and unpack it into your server's `LabAPI
 That puts `Hotspot.dll` in `plugins/global` and `0Harmony.dll` in `dependencies/global`. If you already have `0Harmony.dll` 2.4.3 or newer there, keep yours. Restart the server and look for this line:
 
 ```
-Successfully enabled 'Hotspot', Version: 1.3.0
+Successfully enabled 'Hotspot', Version: 1.4.0
 ```
 
 Give your staff the permission in `LabAPI/configs/permissions.yml`:

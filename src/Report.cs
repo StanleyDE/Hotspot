@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -36,6 +37,7 @@ namespace Hotspot
             public double FrameMs;
             public double MeasuredMs;
             public double BudgetMs;
+            public double TopMs;
             public int Players;
             public bool Gc;
             public long AllocatedBytes;
@@ -48,6 +50,7 @@ namespace Hotspot
             public DateTime At;
             public string GameVersion;
             public string LabApiVersion;
+            public string HotspotVersion;
             public double Seconds;
             public int Players;
             public int TargetFrameRate;
@@ -65,6 +68,8 @@ namespace Hotspot
             public int TimedMethods;
             public string Live;
             public string Entities;
+            public string Network;
+            public DateTime NetworkStarted;
             public List<ProbeSnapshot> Probes = new List<ProbeSnapshot>();
             public List<SpikeSnapshot> Spikes = new List<SpikeSnapshot>();
             public List<TimelineBucket> Timeline = new List<TimelineBucket>();
@@ -80,7 +85,8 @@ namespace Hotspot
             double tps = avg > 0 ? 1000 / avg : 0;
             StringBuilder sb = new StringBuilder();
 
-            sb.AppendLine(Verdict(tps));
+            Spike last = Spikes.Newest.FirstOrDefault();
+            sb.AppendLine(Verdict(tps, Application.targetFrameRate, Frames.Filled, Frames.Slow, DateTime.Now, last == null ? null : Snap(last)));
             sb.AppendLine();
             sb.AppendLine($"Measuring for {Duration(Profiler.Seconds)}. {Player.Count} players.");
             sb.AppendLine($"Tick rate {tps:0.0} of {Application.targetFrameRate} ({Frames.Filled} frames in the last minute)");
@@ -116,26 +122,58 @@ namespace Hotspot
         }
 
         // One line an admin can act on without reading the rest.
-        private static string Verdict(double tps)
+        internal static string Verdict(double tps, int target, int frames, long slow, DateTime now, SpikeSnapshot last)
         {
-            int target = Application.targetFrameRate;
-            Spike last = Spikes.Newest.FirstOrDefault();
-            string culprit = last != null && last.Top.Count > 0 ? Culprit(last.Top[0]) : null;
+            bool blamed = last != null && HasCulprit(last);
 
-            if (Frames.Filled >= 60 && target > 0 && tps < target * 0.95)
-                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (culprit != null ? $" The last slow frame was mostly {culprit}." : string.Empty);
+            if (frames >= 60 && target > 0 && tps < target * 0.95)
+                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (blamed ? $" The last slow frame was mostly {Culprit(last)}." : string.Empty);
 
-            if (last != null && (DateTime.Now - last.At).TotalMinutes < 5)
-                return $"Stuttering: {Frames.Slow} slow frame{(Frames.Slow == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms)." + (culprit != null ? $" Mostly {culprit}." : " Nothing Hotspot times ran in it, see 'hotspot spikes'.");
+            if (last != null && (now - last.At).TotalMinutes < 5)
+            {
+                return $"Stuttering: {slow} slow frame{(slow == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms). "
+                    + (blamed ? $"Mostly {Culprit(last)}." : $"{NoCulprit(last)}, see 'hotspot spikes'.")
+                    + (last.Gc ? " A garbage collection ran in that frame." : string.Empty);
+            }
 
             return "Running smoothly.";
         }
 
-        // "80.6 ms  HotspotLab  ServerEvents..." -> "HotspotLab (ServerEvents...)"
-        private static string Culprit(string line)
+        internal static string SpikeWarning(SpikeSnapshot spike)
         {
-            string[] parts = line.Split(new[] { "  " }, 3, StringSplitOptions.None);
-            return parts.Length == 3 ? $"{parts[1]} ({parts[2]})" : line;
+            string cause = NoCulprit(spike);
+            cause = HasCulprit(spike) ? "biggest: " + spike.Top[0] : char.ToLowerInvariant(cause[0]) + cause.Substring(1);
+            return $"Frame took {spike.FrameMs:0} ms ({spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}), {cause}. Run 'hotspot spikes' for details.";
+        }
+
+        // Something always tops the list, even in a frame the game itself held up for seconds.
+        // It only gets the blame for at least half of the time over a normal frame, and only if
+        // the other timed calls together took no longer.
+        internal static bool HasCulprit(SpikeSnapshot spike)
+        {
+            return spike.TopMs > 0 && spike.TopMs * 2 >= Math.Max(Excess(spike), spike.MeasuredMs);
+        }
+
+        // With a threshold close to or below a normal frame there is hardly any time over it,
+        // and the smallest call would fill half of that.
+        private static double Excess(SpikeSnapshot spike) => Math.Max(spike.FrameMs - spike.BudgetMs, spike.FrameMs * 0.2);
+
+        private static string NoCulprit(SpikeSnapshot spike)
+        {
+            if (spike.Top.Count == 0)
+                return "Nothing Hotspot times ran in it";
+            if (spike.MeasuredMs * 2 >= Excess(spike))
+                return "No single call stands out";
+            return Unseen(spike) * 2 > Excess(spike) ? "Mostly things Hotspot doesn't time" : "Barely longer than a normal frame";
+        }
+
+        private static double Unseen(SpikeSnapshot spike) => Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+
+        // "80.6 ms  HotspotLab  ServerEvents..." -> "HotspotLab (ServerEvents...), 80.6 ms"
+        private static string Culprit(SpikeSnapshot spike)
+        {
+            string[] parts = spike.Top[0].Split(new[] { "  " }, 3, StringSplitOptions.None);
+            return parts.Length == 3 ? $"{parts[1]} ({parts[2]}), {parts[0]}" : spike.Top[0];
         }
 
         public static string Top(int count, string owner, TopOrder order)
@@ -162,14 +200,15 @@ namespace Hotspot
 
         private static double GcPerMinute() => (GC.CollectionCount(0) - _gcAtReset) / Profiler.Seconds * 60;
 
-        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count);
+        public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count, DateTime.Now);
 
-        private static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
+        internal static SpikeSnapshot Snap(Spike s) => new SpikeSnapshot
         {
             At = s.At,
             FrameMs = s.FrameMs,
             MeasuredMs = s.MeasuredMs,
             BudgetMs = s.BudgetMs,
+            TopMs = s.TopMs,
             Players = s.Players,
             Gc = s.Gc,
             AllocatedBytes = s.AllocatedBytes,
@@ -261,6 +300,7 @@ namespace Hotspot
                 At = DateTime.Now,
                 GameVersion = GameCore.Version.VersionString,
                 LabApiVersion = LabApi.Features.LabApiProperties.CurrentVersion.ToString(),
+                HotspotVersion = typeof(Report).Assembly.GetName().Version.ToString(3),
                 Seconds = Profiler.Seconds,
                 Players = Player.Count,
                 TargetFrameRate = Application.targetFrameRate,
@@ -278,6 +318,8 @@ namespace Hotspot
                 TimedMethods = MethodProbe.Count,
                 Live = Census.Line(Census.Take()),
                 Entities = Census.Details(),
+                Network = NetworkCapture.HasData ? NetworkCapture.Summary(50) : null,
+                NetworkStarted = NetworkCapture.Started,
                 Patches = CollectPatches(),
             };
 
@@ -300,7 +342,8 @@ namespace Hotspot
         {
             double seconds = Math.Max(snapshot.Seconds, 0.001);
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine($"Hotspot report, {snapshot.At:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine("Hotspot report, " + snapshot.At.ToString(DateAndTime, CultureInfo.InvariantCulture));
+            sb.AppendLine($"Hotspot {snapshot.HotspotVersion}");
             sb.AppendLine($"Game {snapshot.GameVersion}, LabAPI {snapshot.LabApiVersion}");
             sb.AppendLine();
             sb.AppendLine(FormatStatus(snapshot, seconds));
@@ -308,18 +351,25 @@ namespace Hotspot
             sb.AppendLine(FormatTop(snapshot.Probes, seconds, 50));
             sb.AppendLine();
             sb.AppendLine("Spikes, newest first:");
-            sb.AppendLine(FormatSpikes(snapshot.Spikes, snapshot.TimedMethods));
+            sb.AppendLine(FormatSpikes(snapshot.Spikes, snapshot.TimedMethods, snapshot.At));
             if (snapshot.Timeline != null && snapshot.Timeline.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine($"Timeline ({Hotspot.Timeline.DefaultBucketSeconds} s buckets, oldest first):");
-                sb.AppendLine(FormatTimeline(snapshot.Timeline));
+                sb.AppendLine(FormatTimeline(snapshot.Timeline, snapshot.At));
             }
             if (!string.IsNullOrEmpty(snapshot.Entities))
             {
                 sb.AppendLine();
                 sb.AppendLine("Objects and coroutines:");
                 sb.AppendLine(snapshot.Entities);
+            }
+
+            if (!string.IsNullOrEmpty(snapshot.Network))
+            {
+                sb.AppendLine();
+                sb.AppendLine($"Last network capture, started {Clock(snapshot.NetworkStarted, snapshot.At)}:");
+                sb.AppendLine(snapshot.Network);
             }
 
             sb.AppendLine();
@@ -335,7 +385,7 @@ namespace Hotspot
             double tps = snapshot.AvgMs > 0 ? 1000 / snapshot.AvgMs : 0;
             StringBuilder sb = new StringBuilder();
 
-            sb.AppendLine(Verdict(snapshot, tps));
+            sb.AppendLine(Verdict(tps, snapshot.TargetFrameRate, snapshot.FramesFilled, snapshot.SlowFrames, snapshot.At, snapshot.Spikes.FirstOrDefault()));
             sb.AppendLine();
             sb.AppendLine($"Measuring for {Duration(seconds)}. {snapshot.Players} players.");
             sb.AppendLine($"Tick rate {tps:0.0} of {snapshot.TargetFrameRate} ({snapshot.FramesFilled} frames in the last minute)");
@@ -373,21 +423,6 @@ namespace Hotspot
             sb.AppendLine("More: hotspot spikes, hotspot top, hotspot entities, hotspot help");
 
             return sb.ToString().TrimEnd();
-        }
-
-        private static string Verdict(Snapshot snapshot, double tps)
-        {
-            int target = snapshot.TargetFrameRate;
-            SpikeSnapshot last = snapshot.Spikes.FirstOrDefault();
-            string culprit = last != null && last.Top.Count > 0 ? Culprit(last.Top[0]) : null;
-
-            if (snapshot.FramesFilled >= 60 && target > 0 && tps < target * 0.95)
-                return $"Lagging: the server makes {tps:0.0} of {target} ticks a second." + (culprit != null ? $" The last slow frame was mostly {culprit}." : string.Empty);
-
-            if (last != null && (snapshot.At - last.At).TotalMinutes < 5)
-                return $"Stuttering: {snapshot.SlowFrames} slow frame{(snapshot.SlowFrames == 1 ? string.Empty : "s")} since measuring started, the last at {last.At:HH:mm:ss} ({last.FrameMs:0} ms)." + (culprit != null ? $" Mostly {culprit}." : " Nothing Hotspot times ran in it, see 'hotspot spikes'.");
-
-            return "Running smoothly.";
         }
 
         internal static string FormatTop(List<ProbeSnapshot> probes, double seconds, int count, TopOrder order = TopOrder.Time, string owner = null)
@@ -453,7 +488,7 @@ namespace Hotspot
 
         internal const string DeepTip = "Tip: run 'hotspot deep on' to also time Harmony patches and Unity components.";
 
-        internal static string FormatSpikes(List<SpikeSnapshot> spikes, int timedMethods)
+        internal static string FormatSpikes(List<SpikeSnapshot> spikes, int timedMethods, DateTime now)
         {
             if (spikes.Count == 0)
                 return "No spikes yet.";
@@ -462,12 +497,12 @@ namespace Hotspot
             bool mostlyUnseen = false;
             foreach (SpikeSnapshot spike in spikes)
             {
-                double unmeasured = Math.Max(0, spike.FrameMs - spike.MeasuredMs - spike.BudgetMs);
+                double unmeasured = Unseen(spike);
                 // A GC pause is unseen time too, but deep timing wouldn't explain it.
                 if (!spike.Gc && spike.FrameMs > 0 && unmeasured > spike.FrameMs * 0.5)
                     mostlyUnseen = true;
 
-                sb.AppendLine($"{spike.At:HH:mm:ss}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
+                sb.AppendLine($"{Clock(spike.At, now)}  {spike.FrameMs:0} ms, {spike.Players} players{(spike.Gc ? ", garbage collection ran" : string.Empty)}{(spike.AllocatedBytes > 0 ? $", {spike.AllocatedBytes / 1024} KB allocated" : string.Empty)}");
                 foreach (string line in spike.Top)
                     sb.AppendLine("    " + line);
                 sb.AppendLine($"    {unmeasured:0.0} ms more than a normal frame that Hotspot didn't see (game, physics, network, patches, Unity components)");
@@ -483,15 +518,23 @@ namespace Hotspot
             return sb.ToString().TrimEnd();
         }
 
-        internal static string FormatTimeline(List<TimelineBucket> buckets)
+        private const string TimeOnly = "HH:mm:ss";
+        private const string DateAndTime = "yyyy-MM-dd HH:mm:ss";
+
+        // An idling server adds no spikes or buckets, so the old ones can be from days ago.
+        // Invariant because some cultures write 12.00.00, which the web viewer doesn't read.
+        private static string Clock(DateTime at, DateTime now) => at.ToString(at.Date == now.Date ? TimeOnly : DateAndTime, CultureInfo.InvariantCulture);
+
+        internal static string FormatTimeline(List<TimelineBucket> buckets, DateTime now)
         {
             if (buckets == null || buckets.Count == 0)
                 return string.Empty;
 
+            string time = buckets[0].At.Date == now.Date ? TimeOnly : DateAndTime;
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("time      avg ms   max ms  players  gc  spikes");
+            sb.AppendLine("time".PadRight(time.Length) + "  avg ms   max ms  players  gc  spikes");
             foreach (TimelineBucket b in buckets)
-                sb.AppendLine($"{b.At:HH:mm:ss}  {b.AvgMs,6:0.00}  {b.MaxMs,7:0.0}  {b.Players,7}  {b.Gc,2}  {b.Spikes,6}");
+                sb.AppendLine($"{b.At.ToString(time, CultureInfo.InvariantCulture)}  {b.AvgMs,6:0.00}  {b.MaxMs,7:0.0}  {b.Players,7}  {b.Gc,2}  {b.Spikes,6}");
 
             return sb.ToString().TrimEnd();
         }

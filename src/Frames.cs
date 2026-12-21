@@ -15,11 +15,25 @@ namespace Hotspot
         public double FrameMs;
         public double MeasuredMs;
         public double BudgetMs;
+        public double TopMs;
         public int Players;
         public bool Gc;
         public long AllocatedBytes;
         public string Live;
         public List<string> Top = new List<string>();
+
+        public void AddCalls(IEnumerable<Probe> touched)
+        {
+            foreach (Probe probe in touched.OrderByDescending(p => p.FrameTicks))
+            {
+                double probeMs = probe.FrameTicks * Probe.TicksToMs;
+                MeasuredMs += probeMs;
+                if (Top.Count == 0)
+                    TopMs = probeMs;
+                if (Top.Count < 5)
+                    Top.Add($"{probeMs:0.0} ms  {probe.Owner}  {probe.What}");
+            }
+        }
     }
 
     internal static class Frames
@@ -289,22 +303,14 @@ namespace Hotspot
                 Live = Census.Line(Census.Take()),
             };
 
-            foreach (Probe probe in Profiler.Touched.OrderByDescending(p => p.FrameTicks))
-            {
-                double probeMs = probe.FrameTicks * Probe.TicksToMs;
-                spike.MeasuredMs += probeMs;
-                if (spike.Top.Count < 5)
-                    spike.Top.Add($"{probeMs:0.0} ms  {probe.Owner}  {probe.What}");
-            }
-
+            spike.AddCalls(Profiler.Touched);
             Spikes.Add(spike, Config.SpikeHistory);
 
             if (!Config.LogSpikes || Time.realtimeSinceStartup < _nextLog)
                 return;
 
             _nextLog = Time.realtimeSinceStartup + 10f;
-            string cause = spike.Top.Count > 0 ? "biggest: " + spike.Top[0] : "nothing Hotspot measures ran in that frame";
-            Logger.Warn($"Frame took {ms:0} ms ({spike.Players} players{(gcRan ? ", garbage collection ran" : string.Empty)}), {cause}. Run 'hotspot spikes' for details.");
+            Logger.Warn(Report.SpikeWarning(Report.Snap(spike)));
         }
     }
 }
