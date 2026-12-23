@@ -175,6 +175,7 @@ Everything works from the Remote Admin console and the server console. Staff nee
 - **Deep timing.** Harmony prefixes, postfixes and finalizers, and the update methods of plugin components, get a small timing patch of their own. Transpilers change the game's code directly and can't be timed apart from it.
 - **Memory.** Hotspot reads per-thread allocations when the runtime supports it and falls back to managed heap growth when it doesn't (Mono under Unity). Heap growth counts what the heap grew by, which is a little more than the code asked for because the GC rounds every object up; allocations on other threads count too, and a collection mid-call hides what was allocated. Treat it as an approximation that finds the big allocators.
 - **Frames.** A component measures the real time between two frames, skipping idle mode, round restarts and a couple of transition frames right after them. Anything over `spike_threshold_ms` is kept with the five heaviest things that ran in it, the player count, how much the heap grew and whether a collection ran. A 30-minute ring buffer of 10-second buckets (`avg ms`, `max ms`, players, GC, spikes) is included in reports for a continuous timeline in the web viewer.
+- **Idle mode.** While the server is empty and idles, the clock behind every per-second number stops and calls aren't counted, only errors are. "Measuring for" is the time the server was really running.
 - **Network.** Mirror reports every outgoing message to whoever listens. RPCs are shown by their method name.
 - **Wrong thread.** LabAPI and the game aren't thread safe. If an event fires from a background thread, Hotspot doesn't time it but counts it, and `hotspot top` marks the handler with `calls off the main thread`.
 - **Threads.** On Linux the list comes from `/proc`, with thread names. Mono on Windows doesn't list threads, so there it says so instead.
@@ -220,7 +221,7 @@ Download the zip from the releases page and unpack it into your server's `LabAPI
 That puts `Hotspot.dll` in `plugins/global` and `0Harmony.dll` in `dependencies/global`. If you already have `0Harmony.dll` 2.4.3 or newer there, keep yours. Restart the server and look for this line:
 
 ```
-Successfully enabled 'Hotspot', Version: 1.4.0
+Successfully enabled 'Hotspot', Version: 1.4.1
 ```
 
 Give your staff the permission in `LabAPI/configs/permissions.yml`:
