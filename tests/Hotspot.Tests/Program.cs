@@ -24,6 +24,7 @@ namespace Hotspot.Tests
             Run("ParseStat reads name and CPU time", ParseStat);
             Run("Readable names for lambdas and iterators", ReadableNames);
             Run("Percentiles over the frame window", Percentiles);
+            Run("Idle time doesn't count", IdlePause);
             Run("Json escaping in traces", JsonEscaping);
             Run("Event wrappers: priority order, unsubscribe, duplicates, disable", EventWrappers);
             Run("Coroutine wrappers: the running inner coroutine is found", InnerCoroutineField);
@@ -114,12 +115,85 @@ namespace Hotspot.Tests
             Check(Frames.RecentPercentile(0.99) == 99, "p99");
             Check(Math.Abs(Frames.RecentAverage() - 50.5) < 1e-9, "average");
 
-            // After a full window only the newest frames count.
+            // Only the last minute counts, whatever the tick rate was.
             for (int i = 0; i < 4000; i++)
-                Frames.Add(2, false);
-            Check(Frames.RecentPercentile(1) == 2, "old frames dropped");
-            Check(Frames.Filled == 3600, "window size");
+                Frames.Add(20, false);
+            Check(Frames.RecentPercentile(1) == 20, "old frames dropped");
+            Check(Frames.Filled == 3000, "a minute at 50 ticks: " + Frames.Filled);
+            for (int i = 0; i < 1200; i++)
+                Frames.Add(50, false);
+            Check(Frames.Filled == 1200, "a minute at 20 ticks: " + Frames.Filled);
+            Check(Frames.RecentAverage() == 50, "the faster minute before is gone");
+
+            // More frames than the buffer holds.
+            for (int i = 0; i < 20000; i++)
+                Frames.Add(1, false);
+            Check(Frames.Filled == 16384 && Frames.RecentAverage() == 1, "full buffer: " + Frames.Filled);
             Frames.Reset();
+        }
+
+        private static void IdlePause()
+        {
+            Func<bool> before = Profiler.Idle;
+            bool idle = false;
+            Profiler.Idle = () => idle;
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            Probe probe = new Probe(ProbeKind.Event, "A", "handler");
+            void Call()
+            {
+                probe.Enter(1);
+                probe.Exit(10, Alloc.Mark());
+            }
+
+            try
+            {
+                Profiler.UpdatePause();
+                Profiler.Reset();
+                Call();
+                Thread.Sleep(20);
+
+                idle = true;
+                Profiler.UpdatePause();
+                double seconds = Profiler.Seconds;
+                double gc = Profiler.GcPerMinute;
+                Check(seconds >= 0.015, "time before idling counts: " + seconds);
+                Call();
+                GC.Collect();
+                Thread.Sleep(300);
+                Check(Profiler.Seconds == seconds, "the clock stands still");
+                Check(Profiler.GcPerMinute == gc, "collections while idling don't count");
+                Check(probe.Calls == 1 && probe.Ticks == 10, "calls while idling don't count");
+                Check(CallStack.Depth == 0, "but they still leave the stack");
+
+                idle = false;
+                Call();
+                Check(probe.Calls == 2 && !Profiler.Paused, "the call that comes with the first player counts");
+                Check(Profiler.GcPerMinute <= gc, "still without the collection from idling");
+                Thread.Sleep(20);
+                Check(Profiler.Seconds > seconds && Profiler.Seconds < seconds + 0.25, "the clock runs on without the idle time");
+
+                idle = true;
+                Profiler.UpdatePause();
+                Profiler.Reset();
+                Thread.Sleep(20);
+                Check(Profiler.Seconds == 0.001, "a reset while idling doesn't start the clock");
+
+                Report.Snapshot snapshot = new Report.Snapshot { At = DateTime.Now, Seconds = 10, Paused = true };
+                Check(Report.Format(snapshot, new string[0]).Contains("Paused: the server is empty"), "the report says so");
+                List<Report.ProbeSnapshot> failing = new List<Report.ProbeSnapshot> { new Report.ProbeSnapshot { Owner = "A", What = "idle", Errors = 2 } };
+                Check(Report.FormatTop(failing, 10, 5).Contains("[2 errors]"), "errors while idling still show");
+                snapshot.Paused = false;
+                Check(!Report.Format(snapshot, new string[0]).Contains("Paused:"), "and only then");
+            }
+            finally
+            {
+                idle = false;
+                Profiler.UpdatePause();
+                Profiler.Idle = before;
+                Profiler.Reset();
+                Profiler.Touched.Clear();
+            }
         }
 
         private static void JsonEscaping()

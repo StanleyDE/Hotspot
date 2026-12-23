@@ -43,11 +43,56 @@ namespace Hotspot
             Owners.Forget();
             Frames.Reset();
             Spikes.Clear();
-            Since.Restart();
-            Report.MarkReset();
+            Since.Reset();
+            if (!Paused)
+                Since.Start();
+
+            _gcStart = _gcPaused = GC.CollectionCount(0);
         }
 
         public static double Seconds => Math.Max(Since.Elapsed.TotalSeconds, 0.001);
+
+        // An empty server idles at one tick a second, often for hours. Counting that time would
+        // water down every per-second number until a heavy plugin looks harmless.
+        public static bool Paused { get; private set; }
+
+        // Tests replace this, they can't touch the game's types.
+        internal static Func<bool> Idle = () => IdleMode.IdleModeActive;
+
+        private static int _gcStart;
+        private static int _gcPaused;
+
+        public static double GcPerMinute => ((Paused ? _gcPaused : GC.CollectionCount(0)) - _gcStart) / Seconds * 60;
+
+        // Main thread only.
+        public static void UpdatePause()
+        {
+            bool idle = Idle();
+            if (idle == Paused)
+                return;
+
+            Paused = idle;
+            if (idle)
+            {
+                Since.Stop();
+                _gcPaused = GC.CollectionCount(0);
+            }
+            else
+            {
+                Since.Start();
+                _gcStart += GC.CollectionCount(0) - _gcPaused;
+            }
+        }
+
+        // The first player ends idle mode in the middle of a frame, and what their join sets off
+        // in that same frame has to count, so a pause is checked again here.
+        public static bool StillPaused()
+        {
+            if (Paused)
+                UpdatePause();
+
+            return Paused;
+        }
 
         // Main thread time per second of real time, summed per plugin. Own time only, so a
         // handler that calls another plugin's patched method doesn't count that time twice.
