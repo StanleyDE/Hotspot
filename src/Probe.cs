@@ -81,6 +81,11 @@ namespace Hotspot
         {
             long bytes = Alloc.Delta(allocBefore);
             (long insideTicks, long insideBytes) = CallStack.Pop(ticks, bytes);
+            if (Trace.Recording)
+                Trace.Add(this, ticks);
+
+            if (Profiler.StillPaused())
+                return;
 
             Calls++;
             Ticks += ticks;
@@ -91,9 +96,6 @@ namespace Hotspot
                 HeapBytes += bytes - insideBytes;
 
             FrameTicks += ticks - insideTicks;
-            if (Trace.Recording)
-                Trace.Add(this, ticks);
-
             if (!TouchedThisFrame)
             {
                 TouchedThisFrame = true;

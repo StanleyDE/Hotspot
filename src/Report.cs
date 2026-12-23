@@ -52,6 +52,7 @@ namespace Hotspot
             public string LabApiVersion;
             public string HotspotVersion;
             public double Seconds;
+            public bool Paused;
             public int Players;
             public int TargetFrameRate;
             public int FramesFilled;
@@ -78,7 +79,13 @@ namespace Hotspot
 
         private static readonly ConcurrentQueue<string> Finished = new ConcurrentQueue<string>();
 
+        private const string PausedNote = "Paused: the server is empty and in idle mode.";
+
+        // Idle mode lowers Unity's target to 1, but the frames in a report are from before that.
+        private static int TargetRate => Profiler.Paused ? ServerStatic.ServerTickrate : Application.targetFrameRate;
+
         public static bool TryTakeMessage(out string message) => Finished.TryDequeue(out message);
+
         public static string Status()
         {
             double avg = Frames.RecentAverage();
@@ -86,14 +93,16 @@ namespace Hotspot
             StringBuilder sb = new StringBuilder();
 
             Spike last = Spikes.Newest.FirstOrDefault();
-            sb.AppendLine(Verdict(tps, Application.targetFrameRate, Frames.Filled, Frames.Slow, DateTime.Now, last == null ? null : Snap(last)));
+            sb.AppendLine(Verdict(tps, TargetRate, Frames.Filled, Frames.Slow, DateTime.Now, last == null ? null : Snap(last)));
             sb.AppendLine();
             sb.AppendLine($"Measuring for {Duration(Profiler.Seconds)}. {Player.Count} players.");
-            sb.AppendLine($"Tick rate {tps:0.0} of {Application.targetFrameRate} ({Frames.Filled} frames in the last minute)");
+            if (Profiler.Paused)
+                sb.AppendLine(PausedNote);
+            sb.AppendLine($"Tick rate {tps:0.0} of {TargetRate} ({Frames.Filled} frames in the last minute)");
             sb.AppendLine($"Frame time avg {avg:0.00} ms, p95 {Frames.RecentPercentile(0.95):0.00} ms, p99 {Frames.RecentPercentile(0.99):0.00} ms, worst ever {Frames.WorstMs:0} ms");
             sb.AppendLine($"Spikes over the threshold: {Frames.Slow}");
             sb.AppendLine($"Managed memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB, {GC.CollectionCount(0)} garbage collections since start");
-            sb.AppendLine($"Heap grows by about {Frames.AllocatedBytes / Profiler.Seconds / 1024:0} KB/s, {GcPerMinute():0.#} collections per minute");
+            sb.AppendLine($"Heap grows by about {Frames.AllocatedBytes / Profiler.Seconds / 1024:0} KB/s, {Profiler.GcPerMinute:0.#} collections per minute");
             sb.AppendLine($"Watching {EventProbe.HandlerCount} event handlers{(MethodProbe.Count > 0 ? $" and {MethodProbe.Count} methods" : string.Empty)}");
             sb.AppendLine("Live: " + Census.Line(Census.Take()));
 
@@ -193,12 +202,6 @@ namespace Hotspot
             Errors = p.Errors,
             OffThreadCalls = p.OffThreadCalls,
         };
-
-        private static int _gcAtReset;
-
-        public static void MarkReset() => _gcAtReset = GC.CollectionCount(0);
-
-        private static double GcPerMinute() => (GC.CollectionCount(0) - _gcAtReset) / Profiler.Seconds * 60;
 
         public static string SpikeList(int count) => FormatSpikes(Spikes.Newest.Take(count).Select(Snap).ToList(), MethodProbe.Count, DateTime.Now);
 
@@ -302,8 +305,9 @@ namespace Hotspot
                 LabApiVersion = LabApi.Features.LabApiProperties.CurrentVersion.ToString(),
                 HotspotVersion = typeof(Report).Assembly.GetName().Version.ToString(3),
                 Seconds = Profiler.Seconds,
+                Paused = Profiler.Paused,
                 Players = Player.Count,
-                TargetFrameRate = Application.targetFrameRate,
+                TargetFrameRate = TargetRate,
                 FramesFilled = Frames.Filled,
                 AvgMs = Frames.RecentAverage(),
                 P95Ms = Frames.RecentPercentile(0.95),
@@ -313,7 +317,7 @@ namespace Hotspot
                 AllocatedBytes = Frames.AllocatedBytes,
                 ManagedMemoryBytes = GC.GetTotalMemory(false),
                 GcCollections = GC.CollectionCount(0),
-                GcPerMinute = GcPerMinute(),
+                GcPerMinute = Profiler.GcPerMinute,
                 EventHandlers = EventProbe.HandlerCount,
                 TimedMethods = MethodProbe.Count,
                 Live = Census.Line(Census.Take()),
@@ -388,6 +392,8 @@ namespace Hotspot
             sb.AppendLine(Verdict(tps, snapshot.TargetFrameRate, snapshot.FramesFilled, snapshot.SlowFrames, snapshot.At, snapshot.Spikes.FirstOrDefault()));
             sb.AppendLine();
             sb.AppendLine($"Measuring for {Duration(seconds)}. {snapshot.Players} players.");
+            if (snapshot.Paused)
+                sb.AppendLine(PausedNote);
             sb.AppendLine($"Tick rate {tps:0.0} of {snapshot.TargetFrameRate} ({snapshot.FramesFilled} frames in the last minute)");
             sb.AppendLine($"Frame time avg {snapshot.AvgMs:0.00} ms, p95 {snapshot.P95Ms:0.00} ms, p99 {snapshot.P99Ms:0.00} ms, worst ever {snapshot.WorstMs:0} ms");
             sb.AppendLine($"Spikes over the threshold: {snapshot.SlowFrames}");
@@ -427,7 +433,7 @@ namespace Hotspot
 
         internal static string FormatTop(List<ProbeSnapshot> probes, double seconds, int count, TopOrder order = TopOrder.Time, string owner = null)
         {
-            IEnumerable<ProbeSnapshot> measured = probes.Where(p => p.Calls > 0 || p.OffThreadCalls > 0);
+            IEnumerable<ProbeSnapshot> measured = probes.Where(p => p.Calls > 0 || p.OffThreadCalls > 0 || p.Errors > 0);
             if (!string.IsNullOrEmpty(owner))
                 measured = measured.Where(p => p.Owner.IndexOf(owner, StringComparison.OrdinalIgnoreCase) >= 0);
 

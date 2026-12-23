@@ -38,8 +38,10 @@ namespace Hotspot
 
     internal static class Frames
     {
-        // About one minute at 60 ticks per second.
-        private const int Window = 3600;
+        private const double RecentMs = 60000;
+
+        // Room for a minute at up to 270 ticks per second.
+        private const int Window = 1 << 14;
 
         private static readonly float[] Recent = new float[Window];
         private static int _next;
@@ -86,30 +88,41 @@ namespace Hotspot
             Timeline.Clear();
         }
 
-        public static int Filled => _filled;
+        public static int Filled => LastMinute(out _);
 
         public static double RecentAverage()
         {
-            if (_filled == 0)
-                return 0;
-
-            double sum = 0;
-            for (int i = 0; i < _filled; i++)
-                sum += Recent[i];
-
-            return sum / _filled;
+            int count = LastMinute(out double sum);
+            return count == 0 ? 0 : sum / count;
         }
 
         public static double RecentPercentile(double p)
         {
-            if (_filled == 0)
+            int count = LastMinute(out _);
+            if (count == 0)
                 return 0;
 
-            float[] copy = new float[_filled];
-            Array.Copy(Recent, copy, _filled);
+            float[] copy = new float[count];
+            for (int i = 0; i < count; i++)
+                copy[i] = Newest(i);
+
             Array.Sort(copy);
-            int index = (int)Math.Ceiling(p * _filled) - 1;
-            return copy[Math.Max(0, Math.Min(_filled - 1, index))];
+            int index = (int)Math.Ceiling(p * count) - 1;
+            return copy[Math.Max(0, Math.Min(count - 1, index))];
+        }
+
+        private static float Newest(int i) => Recent[(_next - 1 - i + Window) % Window];
+
+        // A lagging server makes fewer frames, so a fixed number of them would reach back
+        // further just when it matters.
+        private static int LastMinute(out double sum)
+        {
+            sum = 0;
+            int count = 0;
+            while (count < _filled && sum < RecentMs)
+                sum += Newest(count++);
+
+            return count;
         }
     }
 
@@ -203,6 +216,7 @@ namespace Hotspot
             double ms = (now - _last) * Probe.TicksToMs;
             _last = now;
             Watchdog.Beat(now);
+            Profiler.UpdatePause();
 
             if (Frames.RestartEnding)
             {
