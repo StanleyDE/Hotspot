@@ -217,6 +217,7 @@ namespace Hotspot
             _last = now;
             Watchdog.Beat(now);
             Profiler.UpdatePause();
+            NetworkCapture.StopIfDue(now);
 
             if (Frames.RestartEnding)
             {
@@ -294,6 +295,9 @@ namespace Hotspot
 
             while (Watchdog.TryTakeMessage(out string freezeMessage))
                 LogBackground(freezeMessage);
+
+            while (HotspotPlugin.Instance != null && HotspotPlugin.Instance.TryTakeUpdate(out string updateMessage))
+                Logger.Warn(updateMessage);
         }
 
         private static void LogBackground(string message)

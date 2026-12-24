@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -49,9 +50,15 @@ namespace Hotspot.Tests
             Run("A spike keeps what the timed calls took", SpikeFromProbes);
             Run("Times from another day carry their date", DatedTimes);
             Run("Report has the Hotspot version and the last network capture", VersionAndNetwork);
+            Run("A network capture stops on real time", NetworkCaptureStops);
             Run("deep on turns on patches and components, deep off stops both", DeepArguments);
             Run("share normalizes URLs and reads JSON fields", ShareUrlAndJson);
             Run("share uploads a report and surfaces server errors", ShareUploadRoundtrip);
+            Run("Startup lines say what is on and what is off", StartupLines);
+            Run("Every logo survives a Windows console", LogoRows);
+            Run("Holidays start and end on the right day", LogoDays);
+            Run("A newer stable release is recognised", UpdateVersions);
+            Run("The update check reads the redirect and stays quiet on errors", UpdateRequests);
             Run("timeline buckets frames, wraps ring buffer, and formats report", TimelineRingBufferAndReport);
 
             Console.WriteLine($"{_passed} passed, {_failed} failed");
@@ -890,6 +897,26 @@ namespace Hotspot.Tests
             Check(Report.Format(snapshot, new string[0]).Contains("started 2026-12-19 12:00:00:"), "yesterday's capture has its date");
         }
 
+        private static void NetworkCaptureStops()
+        {
+            long second = Stopwatch.Frequency;
+            long before = Stopwatch.GetTimestamp();
+            NetworkCapture.Start(30);
+            long after = Stopwatch.GetTimestamp();
+            NetworkCapture.StopIfDue(before + 29 * second);
+            Check(NetworkCapture.Running, "still recording after 29 s");
+            NetworkCapture.StopIfDue(after + 30 * second);
+            Check(!NetworkCapture.Running, "over after 30 s");
+
+            NetworkCapture.Start(5);
+            before = Stopwatch.GetTimestamp();
+            NetworkCapture.Start(60);
+            NetworkCapture.StopIfDue(before + 10 * second);
+            Check(NetworkCapture.Running, "a new recording isn't cut short by the old one");
+            NetworkCapture.Stop();
+            Check(!NetworkCapture.Running, "stopped by hand");
+        }
+
         private static void DeepArguments()
         {
             Check(CommandArgs.ParseDeep("on") == (DeepParts.Patches | DeepParts.Components), "on is both");
@@ -920,6 +947,153 @@ namespace Hotspot.Tests
             Check(Share.ExtractJsonString(ok, "id") == "ab12cd34", "reads id");
             Check(Share.ExtractJsonString("{\"error\":\"Rate limit exceeded.\"}", "error") == "Rate limit exceeded.", "reads error");
             Check(Share.ExtractJsonString(ok, "missing") == null, "missing key is null");
+        }
+
+        private static void StartupLines()
+        {
+            string header = Startup.Header("1.5.0", false);
+            Check(header.StartsWith("Hotspot 1.5.0 \u2500") && header.EndsWith("\u2500 by enzoku.com"), header);
+            Check(Startup.Header("1.5.0", true).Length == header.Length, "same width when up to date");
+            Check(Startup.Header("1.5.0-a-very-long-beta-name-that-somebody-came-up-with", true).Contains("\u2500\u2500\u2500 by"), "long versions keep the rule");
+
+            string body = Startup.Body(214, 18, 0, true, true, true);
+            Check(body.StartsWith("Timing   214 event handlers from 18 plugins, coroutines\nStatus "), body);
+            Check(!body.Contains("Off"), "nothing is off");
+            Check(Startup.Body(1, 1, 1, true, true, true).StartsWith("Timing   1 event handler from 1 plugin, coroutines, 1 patch or component method\n"), "singular");
+            Check(Startup.Body(0, 0, 0, false, true, false).StartsWith("Timing   coroutines\nOff      event handlers, freeze files\n"), "off row");
+            Check(Startup.Body(0, 0, 0, false, false, true).StartsWith("Off      event handlers, coroutines\n"), "nothing timed");
+        }
+
+        private static void LogoRows()
+        {
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            foreach (DateTime day in new[] { new DateTime(2027, 2, 1), new DateTime(2026, 12, 24), new DateTime(2026, 12, 31), new DateTime(2027, 3, 28), new DateTime(2027, 7, 4), new DateTime(2027, 10, 31) })
+            {
+                List<KeyValuePair<string, ConsoleColor>> lines = Startup.Lines(Logo.For(day), "1.5.0", true, "Timing\nStatus");
+                Check(lines.Count == 9 && lines[0].Key.StartsWith("[INFO] [Hotspot]"), "lines on " + day);
+                foreach (KeyValuePair<string, ConsoleColor> line in lines)
+                {
+                    Check(line.Key.Length <= 80 && line.Key[0] != ' ', "too wide or trimmed: " + line.Key);
+                    foreach (int page in new[] { 437, 850 })
+                    {
+                        System.Text.Encoding console = System.Text.Encoding.GetEncoding(page);
+                        Check(console.GetString(console.GetBytes(line.Key)) == line.Key, page + " can't show: " + line.Key);
+                    }
+                }
+            }
+
+            List<KeyValuePair<string, ConsoleColor>> small = Startup.Lines(null, "1.5.0", false, "Timing");
+            Check(small.Count == 2 && small[0].Key.StartsWith("[INFO] [Hotspot] Hotspot 1.5.0 "), "small block");
+            Check(Startup.Lines(Logo.Normal, "1.5.0", false, "Timing")[7].Key == "Hotspot 1.5.0 by enzoku.com", "no greeting, not up to date");
+        }
+
+        private static void LogoDays()
+        {
+            void Is(string date, string greeting)
+            {
+                DateTime day = DateTime.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddHours(23.9);
+                Check(Logo.For(day).Greeting == greeting, date + ": " + Logo.For(day).Greeting);
+            }
+
+            Is("2026-11-30", null);
+            Is("2026-12-01", "Merry Christmas!");
+            Is("2026-12-26", "Merry Christmas!");
+            Is("2026-12-27", null);
+            Is("2026-12-29", null);
+            Is("2026-12-30", "Happy New Year 2027!");
+            Is("2027-01-02", "Happy New Year 2027!");
+            Is("2027-01-03", null);
+            Is("2027-03-25", null);
+            Is("2027-03-26", "Happy Easter!");
+            Is("2027-03-29", "Happy Easter!");
+            Is("2027-03-30", null);
+            Is("2027-07-02", null);
+            Is("2027-07-03", "Happy 4th of July!");
+            Is("2027-07-05", null);
+            Is("2027-10-23", null);
+            Is("2027-10-24", "Happy Halloween!");
+            Is("2027-10-31", "Happy Halloween!");
+            Is("2027-11-01", null);
+
+            // Published dates, with the earliest and the latest possible Easter among them.
+            foreach (string easter in new[] { "1818-03-22", "1943-04-25", "2000-04-23", "2008-03-23", "2024-03-31", "2025-04-20", "2026-04-05", "2027-03-28", "2038-04-25" })
+                Check(Logo.EasterSunday(int.Parse(easter.Substring(0, 4))).ToString("yyyy-MM-dd") == easter, "Easter " + easter);
+        }
+
+        private static void UpdateVersions()
+        {
+            Check(Updates.IsNewer("1.4.1", "1.4.0"), "patch");
+            Check(Updates.IsNewer("1.10.0", "1.9.9"), "numbers, not text");
+            Check(Updates.IsNewer("2.0.0", "1.99.99"), "major");
+            Check(!Updates.IsNewer("1.4.1", "1.4.1"), "same");
+            Check(!Updates.IsNewer("1.4.0", "1.4.1"), "older");
+            Check(Updates.IsNewer("1.5.0", "1.5.0-beta.1"), "the release after its beta");
+            Check(!Updates.IsNewer("1.4.1", "1.5.0-beta.1"), "a beta isn't sent back");
+            Check(!Updates.IsNewer("1.6.0-beta.1", "1.5.0"), "betas aren't announced");
+            foreach (string bad in new[] { null, "", "latest", "1.5", "1.5.0.x", "1.5.0\nx", "99999999999.0.0", "v" })
+                Check(Updates.Clean(bad) == null && !Updates.IsNewer(bad, "1.0.0") && !Updates.IsNewer("1.0.0", bad), "not a version: " + bad);
+
+            Check(Updates.Clean("v1.5.0+3f2a") == "1.5.0" && Updates.Clean("v1.0.1-beta.1") == "1.0.1-beta.1", "clean");
+            Check(Updates.FromLocation("https://github.com/StanleyDE/Hotspot/releases/tag/v1.4.1") == "1.4.1", "redirect");
+            Check(Updates.FromLocation("https://github.com/StanleyDE/Hotspot/releases") == null, "no release yet");
+            Check(Updates.FromLocation(null) == null, "no redirect");
+            Check(Updates.Installed == typeof(Updates).Assembly.GetName().Version.ToString(3), "own version: " + Updates.Installed);
+        }
+
+        private static void UpdateRequests()
+        {
+            int port;
+            using (System.Net.Sockets.TcpListener probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            string url = $"http://127.0.0.1:{port}/";
+            string seen = null;
+            using (System.Net.HttpListener listener = new System.Net.HttpListener())
+            {
+                listener.Prefixes.Add(url);
+                listener.Start();
+                Thread server = new Thread(() =>
+                {
+                    for (int i = 0; i < 6; i++)
+                    {
+                        System.Net.HttpListenerContext ctx = listener.GetContext();
+                        seen = ctx.Request.HttpMethod + " " + ctx.Request.UserAgent;
+                        string path = ctx.Request.Url.AbsolutePath;
+                        if (path == "/new")
+                        {
+                            ctx.Response.StatusCode = 302;
+                            ctx.Response.RedirectLocation = "https://github.com/StanleyDE/Hotspot/releases/tag/v9.0.0";
+                        }
+                        else
+                        {
+                            ctx.Response.StatusCode = path == "/limit" ? 429 : 200;
+                        }
+
+                        ctx.Response.Close();
+                    }
+                }) { IsBackground = true };
+                server.Start();
+
+                Check(Updates.Latest(url + "new") == "9.0.0", "reads the tag");
+                Check(seen == "HEAD Hotspot", "sends nothing about the server: " + seen);
+                Check(Updates.Latest(url + "limit") == null && Updates.Latest(url + "page") == null, "an error or a page is no version");
+
+                Updates.Check(url + "new", "1.4.0");
+                Check(Updates.TryTakeMessage(out string message), "message arrives");
+                Check(message == "Hotspot 9.0.0 is out, you have 1.4.0: https://github.com/StanleyDE/Hotspot/releases/tag/v9.0.0", message);
+                Updates.Check(url + "new", "1.4.0");
+                Check(!Updates.TryTakeMessage(out _) && !Updates.UpToDate, "told only once");
+                Updates.Check(url + "new", "9.0.0");
+                Check(Updates.UpToDate && !Updates.TryTakeMessage(out _), "up to date");
+                Check(server.Join(5000), "all requests came in");
+            }
+
+            // Nobody listens there any more.
+            Updates.Check(url + "new", "1.4.0");
+            Check(!Updates.TryTakeMessage(out _) && !Updates.UpToDate, "quiet when GitHub is gone");
         }
 
         private static void ShareUploadRoundtrip()

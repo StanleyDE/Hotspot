@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Hotspot.Probes;
@@ -20,6 +21,7 @@ namespace Hotspot
         private EventProbe _events;
         private CoroutineProbe _coroutines;
         private GameObject _clock;
+        private bool _greeted;
 
         internal static HotspotPlugin Instance { get; private set; }
 
@@ -29,7 +31,7 @@ namespace Hotspot
 
         public override string Author => "StanleyDE";
 
-        public override Version Version => new Version(1, 4, 1);
+        public override Version Version => new Version(1, 5, 0);
 
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 
@@ -78,11 +80,16 @@ namespace Hotspot
             // Shutting down can take longer than freeze_seconds and isn't a hang.
             Application.quitting += Watchdog.Stop;
             Instance = this;
+
+            // Asked this early the answer is usually there by the first lobby.
+            if (Config.UpdateCheck)
+                Updates.CheckIfDue();
         }
 
         public override void Disable()
         {
             Instance = null;
+            _greeted = false;
             RoundRestart.OnRestartTriggered -= OnRestartTriggered;
             ServerEvents.RoundRestarted -= OnRoundRestarted;
             ServerEvents.RoundEnded -= OnRoundEnded;
@@ -120,11 +127,36 @@ namespace Hotspot
             Owners.Forget();
             Census.ForgetRound();
 
-            if (!Config.DeepTimingOnStart || MethodProbe.Count > 0)
+            if (Config.DeepTimingOnStart && MethodProbe.Count == 0)
+            {
+                Logger.Info(MethodProbe.TimePatches());
+                Logger.Info(MethodProbe.TimeComponents());
+            }
+
+            Greet();
+            if (Config.UpdateCheck)
+                Updates.CheckIfDue();
+        }
+
+        private void Greet()
+        {
+            if (_greeted)
                 return;
 
-            Logger.Info(MethodProbe.TimePatches());
-            Logger.Info(MethodProbe.TimeComponents());
+            _greeted = true;
+            (int handlers, int plugins) = EventProbe.CountOfPlugins();
+            string body = Startup.Body(handlers, plugins, MethodProbe.Count, _events != null, _coroutines != null, Config.FreezeSeconds > 0);
+            Logo logo = !Config.StartupLogo ? null : Config.HolidayLogos ? Logo.For(DateTime.Now) : Logo.Normal;
+
+            foreach (KeyValuePair<string, ConsoleColor> line in Startup.Lines(logo, Updates.Installed ?? Version.ToString(3), Updates.UpToDate, body))
+                Logger.Raw(line.Key, line.Value);
+        }
+
+        // Held back until the lobby is up, anything earlier drowns in the game's own startup lines.
+        internal bool TryTakeUpdate(out string message)
+        {
+            message = null;
+            return _greeted && Updates.TryTakeMessage(out message);
         }
 
         private void OnRoundStarted() => Census.MarkRoundStart();

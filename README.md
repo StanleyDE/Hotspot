@@ -221,8 +221,25 @@ Download the zip from the releases page and unpack it into your server's `LabAPI
 That puts `Hotspot.dll` in `plugins/global` and `0Harmony.dll` in `dependencies/global`. If you already have `0Harmony.dll` 2.4.3 or newer there, keep yours. Restart the server and look for this line:
 
 ```
-Successfully enabled 'Hotspot', Version: 1.4.1
+Successfully enabled 'Hotspot', Version: 1.5.0
 ```
+
+Once the server waits for players, Hotspot says what it is timing:
+
+```
+[INFO] [Hotspot]
+██╗  ██╗ ██████╗ ████████╗███████╗██████╗  ██████╗ ████████╗        █
+██║  ██║██╔═══██╗╚══██╔══╝██╔════╝██╔══██╗██╔═══██╗╚══██╔══╝        █
+███████║██║   ██║   ██║   ███████╗██████╔╝██║   ██║   ██║           █
+██╔══██║██║   ██║   ██║   ╚════██║██╔═══╝ ██║   ██║   ██║          ▄█▄  ▄
+██║  ██║╚██████╔╝   ██║   ███████║██║     ╚██████╔╝   ██║     ▄  ▄ ███ ▄█ ▄
+╚═╝  ╚═╝ ╚═════╝    ╚═╝   ╚══════╝╚═╝      ╚═════╝    ╚═╝     █████████████
+Hotspot 1.5.0 (up to date) by enzoku.com
+Timing   214 event handlers from 18 plugins, coroutines
+Status   type "hotspot" to see what is slowing the server down
+```
+
+On a few holidays the logo looks different. If your console is narrower than about 110 characters, set `startup_logo: false` for a small block.
 
 Give your staff the permission in `LabAPI/configs/permissions.yml`:
 
@@ -248,6 +265,13 @@ owner:
 | `freeze_seconds` | `3` | Write a freeze file when no frame ends for this long. `0` turns it off |
 | `report_on_round_end` | `false` | Write a report file at the end of every round |
 | `share_url` | `https://hotspot.enzoku.com` | Where `hotspot share` uploads reports. Leave empty to disable it |
+| `update_check` | `true` | Say in the console when a newer Hotspot is out |
+| `startup_logo` | `true` | Show the big logo once the server is up. `false` shows a small block |
+| `holiday_logos` | `true` | Change the logo around Christmas, New Year, Easter, the 4th of July and Halloween |
+
+### Update check
+
+When the server starts, and at most once a day when a new round loads, Hotspot asks `github.com/StanleyDE/Hotspot/releases/latest` which version is the newest. It's a plain request without your server's name, port or Hotspot version; GitHub sees your IP address like with any request. If there is a newer stable release you get one line with a link. Nothing is downloaded, and if GitHub can't be reached nothing happens. Set `update_check: false` to turn it off.
 
 If a game update changes something Hotspot relies on, that part turns itself off and logs a warning. The rest keeps working.
 

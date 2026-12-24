@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using LabApi.Events;
+using LabApi.Loader;
 using LabApi.Loader.Features.Plugins.Enums;
 
 namespace Hotspot.Probes
@@ -86,6 +88,17 @@ namespace Hotspot.Probes
             {
                 lock (Sync)
                     return OriginalOf.Count;
+            }
+        }
+
+        // Without the handlers of the game, of libraries and of Hotspot itself.
+        public static (int Handlers, int Plugins) CountOfPlugins()
+        {
+            lock (Sync)
+            {
+                List<Assembly> assemblies = OriginalOf.Values.Select(h => h.Method.DeclaringType?.Assembly)
+                    .Where(a => a != typeof(EventProbe).Assembly && PluginLoader.Plugins.ContainsValue(a)).ToList();
+                return (assemblies.Count, assemblies.Distinct().Count());
             }
         }
 
