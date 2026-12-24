@@ -1,46 +1,139 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0d1117"/>
-      <stop offset="1" stop-color="#161b22"/>
-    </linearGradient>
-    <linearGradient id="heat" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#ffb347"/>
-      <stop offset="1" stop-color="#ff3b3b"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#ff3b3b" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#ff3b3b" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="1200" height="360" rx="16" fill="url(#bg)"/>
-  <g stroke="#21262d" stroke-width="1">
-    <line x1="560" y1="80" x2="1140" y2="80"/>
-    <line x1="560" y1="160" x2="1140" y2="160"/>
-    <line x1="560" y1="240" x2="1140" y2="240"/>
-  </g>
-  <line x1="560" y1="200" x2="1140" y2="200" stroke="#ff3b3b" stroke-width="1" stroke-dasharray="6 6" opacity="0.6"/>
-  <text x="1140" y="192" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="13" fill="#ff7b72">spike_threshold_ms 50</text>
-  <circle cx="842" cy="70" r="90" fill="url(#glow)"/>
-  <g font-family="ui-monospace,Consolas,monospace">
-    <g fill="#30363d">
-      <rect x="560" y="284" width="14" height="16"/><rect x="580" y="285" width="14" height="15"/><rect x="600" y="283" width="14" height="17"/><rect x="620" y="285" width="14" height="15"/><rect x="640" y="282" width="14" height="18"/><rect x="660" y="284" width="14" height="16"/><rect x="680" y="285" width="14" height="15"/><rect x="700" y="281" width="14" height="19"/><rect x="720" y="284" width="14" height="16"/><rect x="740" y="285" width="14" height="15"/><rect x="760" y="283" width="14" height="17"/><rect x="780" y="284" width="14" height="16"/><rect x="800" y="276" width="14" height="24"/>
-      <rect x="860" y="285" width="14" height="15"/><rect x="880" y="283" width="14" height="17"/><rect x="900" y="284" width="14" height="16"/><rect x="920" y="285" width="14" height="15"/><rect x="940" y="282" width="14" height="18"/><rect x="960" y="285" width="14" height="15"/><rect x="980" y="284" width="14" height="16"/><rect x="1000" y="240" width="14" height="60" fill="#d29922"/><rect x="1020" y="284" width="14" height="16"/><rect x="1040" y="285" width="14" height="15"/><rect x="1060" y="283" width="14" height="17"/><rect x="1080" y="284" width="14" height="16"/><rect x="1100" y="285" width="14" height="15"/><rect x="1120" y="284" width="14" height="16"/>
-    </g>
-    <rect x="830" y="60" width="24" height="240" rx="2" fill="url(#heat)"/>
-    <line x1="842" y1="60" x2="842" y2="34" stroke="#ff7b72"/>
-    <text x="852" y="30" font-size="15" fill="#e6edf3">98 ms</text>
-    <text x="852" y="48" font-size="13" fill="#8b949e">LabPlugin.OnCommandExecuted</text>
-    <line x1="560" y1="300" x2="1140" y2="300" stroke="#484f58"/>
-  </g>
-  <g font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
-    <text x="64" y="150" font-size="76" font-weight="700" fill="#e6edf3" letter-spacing="-1">Hot<tspan fill="#ff5a4e">spot</tspan></text>
-    <text x="66" y="196" font-size="22" fill="#8b949e">Find the plugin that is slowing down</text>
-    <text x="66" y="226" font-size="22" fill="#8b949e">your SCP: Secret Laboratory server.</text>
-  </g>
-  <g font-family="ui-monospace,Consolas,monospace" font-size="13">
-    <rect x="66" y="262" width="92" height="28" rx="14" fill="#21262d"/><text x="112" y="281" text-anchor="middle" fill="#c9d1d9">LabAPI 2.0</text>
-    <rect x="168" y="262" width="92" height="28" rx="14" fill="#21262d"/><text x="214" y="281" text-anchor="middle" fill="#c9d1d9">SL 15.0</text>
-    <rect x="270" y="262" width="150" height="28" rx="14" fill="#21262d"/><text x="345" y="281" text-anchor="middle" fill="#c9d1d9">~85 ns per call</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-label="Hotspot: finds the plugin that is slowing down your SCP: Secret Laboratory server">
+<defs><linearGradient id="heat" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff3b3b"/></linearGradient></defs>
+<rect x="0.5" y="0.5" width="1279" height="399" rx="14" fill="#0d1117" stroke="#30363d"/>
+<g transform="translate(-42 -31) scale(.5)"><path d="M240 96C252 150 300 178 300 262C300 334 270 376 240 376C210 376 180 334 180 270C180 230 198 206 212 190C214 222 224 236 236 240C228 190 226 140 240 96Z" fill="#ff5a4e"/><path d="M242 238C252 270 272 286 272 326C272 356 258 376 240 376C222 376 208 358 208 332C208 306 222 296 228 284C232 300 238 306 244 306C238 284 236 262 242 238Z" fill="#ffb347"/></g>
+<text x="132" y="126" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="84" fill="#e6edf3" font-weight="700" letter-spacing="-2">Hot<tspan fill="#ff5a4e">spot</tspan></text>
+<text x="660" y="84" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="24" fill="#c9d1d9">Finds the plugin that is slowing down</text>
+<text x="660" y="118" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="24" fill="#c9d1d9">your SCP: Secret Laboratory server.</text>
+<path d="M48 266H1232" stroke="#ff5a4e" stroke-opacity=".45" stroke-dasharray="5 7"/>
+<text x="385" y="286" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" fill="#ff7b72">slow frame: over 50 ms</text>
+<rect x="48" y="318.5" width="7.0339" height="33.4999" rx="1.5" fill="#39424e"/>
+<rect x="58.0339" y="325.377" width="7.0339" height="26.6228" rx="1.5" fill="#39424e"/>
+<rect x="68.0678" y="324.822" width="7.0339" height="27.1781" rx="1.5" fill="#39424e"/>
+<rect x="78.1017" y="317.232" width="7.0339" height="34.7676" rx="1.5" fill="#39424e"/>
+<rect x="88.1356" y="323.697" width="7.0339" height="28.3031" rx="1.5" fill="#39424e"/>
+<rect x="98.1695" y="322.717" width="7.0339" height="29.2828" rx="1.5" fill="#39424e"/>
+<rect x="108.203" y="323.454" width="7.0339" height="28.5458" rx="1.5" fill="#39424e"/>
+<rect x="118.237" y="324.401" width="7.0339" height="27.5988" rx="1.5" fill="#39424e"/>
+<rect x="128.271" y="322.759" width="7.0339" height="29.2409" rx="1.5" fill="#39424e"/>
+<rect x="138.305" y="323.139" width="7.0339" height="28.8609" rx="1.5" fill="#39424e"/>
+<rect x="148.339" y="323.274" width="7.0339" height="28.7261" rx="1.5" fill="#39424e"/>
+<rect x="158.373" y="323.696" width="7.0339" height="28.3038" rx="1.5" fill="#39424e"/>
+<rect x="168.407" y="323.227" width="7.0339" height="28.7727" rx="1.5" fill="#39424e"/>
+<rect x="178.441" y="324.179" width="7.0339" height="27.821" rx="1.5" fill="#39424e"/>
+<rect x="188.475" y="322.208" width="7.0339" height="29.7921" rx="1.5" fill="#39424e"/>
+<rect x="197.508" y="183.44" width="10.0339" height="168.56" rx="2" fill="url(#heat)"/>
+<text x="215.542" y="196.44" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#e6edf3" font-weight="600">98 ms</text>
+<text x="215.542" y="215.44" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8b949e">event handler</text>
+<rect x="208.542" y="323.562" width="7.0339" height="28.4378" rx="1.5" fill="#39424e"/>
+<rect x="218.576" y="323.33" width="7.0339" height="28.6703" rx="1.5" fill="#39424e"/>
+<rect x="228.61" y="322.579" width="7.0339" height="29.4215" rx="1.5" fill="#39424e"/>
+<rect x="238.644" y="324.186" width="7.0339" height="27.8143" rx="1.5" fill="#39424e"/>
+<rect x="248.678" y="322.946" width="7.0339" height="29.0539" rx="1.5" fill="#39424e"/>
+<rect x="258.712" y="323.56" width="7.0339" height="28.4397" rx="1.5" fill="#39424e"/>
+<rect x="268.746" y="323.286" width="7.0339" height="28.7135" rx="1.5" fill="#39424e"/>
+<rect x="278.78" y="323.394" width="7.0339" height="28.6057" rx="1.5" fill="#39424e"/>
+<rect x="288.814" y="323.237" width="7.0339" height="28.7625" rx="1.5" fill="#39424e"/>
+<rect x="298.847" y="324.253" width="7.0339" height="27.747" rx="1.5" fill="#39424e"/>
+<rect x="307.881" y="214.4" width="10.0339" height="137.6" rx="2" fill="url(#heat)"/>
+<text x="325.915" y="227.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#e6edf3" font-weight="600">80 ms</text>
+<text x="325.915" y="246.4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8b949e">Harmony patch</text>
+<rect x="318.915" y="323.134" width="7.0339" height="28.8664" rx="1.5" fill="#39424e"/>
+<rect x="328.949" y="323.451" width="7.0339" height="28.5494" rx="1.5" fill="#39424e"/>
+<rect x="338.983" y="323.274" width="7.0339" height="28.7264" rx="1.5" fill="#39424e"/>
+<rect x="349.017" y="323.498" width="7.0339" height="28.5021" rx="1.5" fill="#39424e"/>
+<rect x="359.051" y="323.912" width="7.0339" height="28.0885" rx="1.5" fill="#39424e"/>
+<rect x="369.085" y="322.747" width="7.0339" height="29.2529" rx="1.5" fill="#39424e"/>
+<rect x="379.119" y="323.38" width="7.0339" height="28.6205" rx="1.5" fill="#39424e"/>
+<rect x="389.153" y="323.246" width="7.0339" height="28.7541" rx="1.5" fill="#39424e"/>
+<rect x="399.186" y="323.071" width="7.0339" height="28.9287" rx="1.5" fill="#39424e"/>
+<rect x="409.22" y="323.58" width="7.0339" height="28.4199" rx="1.5" fill="#39424e"/>
+<rect x="419.254" y="324.175" width="7.0339" height="27.8248" rx="1.5" fill="#39424e"/>
+<rect x="429.288" y="322.288" width="7.0339" height="29.7116" rx="1.5" fill="#39424e"/>
+<rect x="439.322" y="323.515" width="7.0339" height="28.4847" rx="1.5" fill="#39424e"/>
+<rect x="449.356" y="323.413" width="7.0339" height="28.5874" rx="1.5" fill="#39424e"/>
+<rect x="459.39" y="323.381" width="7.0339" height="28.6186" rx="1.5" fill="#39424e"/>
+<rect x="469.424" y="323.37" width="7.0339" height="28.6303" rx="1.5" fill="#39424e"/>
+<rect x="479.458" y="324.135" width="7.0339" height="27.8649" rx="1.5" fill="#39424e"/>
+<rect x="489.492" y="322.218" width="7.0339" height="29.7816" rx="1.5" fill="#39424e"/>
+<rect x="499.525" y="323.61" width="7.0339" height="28.3896" rx="1.5" fill="#39424e"/>
+<rect x="509.559" y="323.363" width="7.0339" height="28.6371" rx="1.5" fill="#39424e"/>
+<rect x="519.593" y="323.357" width="7.0339" height="28.6433" rx="1.5" fill="#39424e"/>
+<rect x="529.627" y="323.037" width="7.0339" height="28.9629" rx="1.5" fill="#39424e"/>
+<rect x="539.661" y="324.394" width="7.0339" height="27.6063" rx="1.5" fill="#39424e"/>
+<rect x="549.695" y="322.481" width="7.0339" height="29.5195" rx="1.5" fill="#39424e"/>
+<rect x="559.729" y="323.398" width="7.0339" height="28.6021" rx="1.5" fill="#39424e"/>
+<rect x="569.763" y="323.237" width="7.0339" height="28.7627" rx="1.5" fill="#39424e"/>
+<rect x="579.797" y="323.22" width="7.0339" height="28.7797" rx="1.5" fill="#39424e"/>
+<rect x="589.831" y="323.607" width="7.0339" height="28.3931" rx="1.5" fill="#39424e"/>
+<rect x="599.864" y="323.969" width="7.0339" height="28.0308" rx="1.5" fill="#39424e"/>
+<rect x="608.898" y="216.12" width="10.0339" height="135.88" rx="2" fill="url(#heat)"/>
+<text x="626.932" y="229.12" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#e6edf3" font-weight="600">79 ms</text>
+<text x="626.932" y="248.12" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8b949e">component</text>
+<rect x="619.932" y="323.316" width="7.0339" height="28.6839" rx="1.5" fill="#39424e"/>
+<rect x="629.966" y="323.244" width="7.0339" height="28.7562" rx="1.5" fill="#39424e"/>
+<rect x="640" y="323.578" width="7.0339" height="28.4223" rx="1.5" fill="#39424e"/>
+<rect x="650.034" y="323.098" width="7.0339" height="28.9024" rx="1.5" fill="#39424e"/>
+<rect x="660.068" y="323.895" width="7.0339" height="28.1053" rx="1.5" fill="#39424e"/>
+<rect x="670.102" y="322.551" width="7.0339" height="29.449" rx="1.5" fill="#39424e"/>
+<rect x="680.136" y="323.569" width="7.0339" height="28.4314" rx="1.5" fill="#39424e"/>
+<rect x="690.169" y="323.533" width="7.0339" height="28.4667" rx="1.5" fill="#39424e"/>
+<rect x="700.203" y="323.063" width="7.0339" height="28.9366" rx="1.5" fill="#39424e"/>
+<rect x="710.237" y="323.623" width="7.0339" height="28.3772" rx="1.5" fill="#39424e"/>
+<rect x="720.271" y="323.999" width="7.0339" height="28.0014" rx="1.5" fill="#39424e"/>
+<rect x="730.305" y="322.279" width="7.0339" height="29.7213" rx="1.5" fill="#39424e"/>
+<rect x="740.339" y="323.443" width="7.0339" height="28.5566" rx="1.5" fill="#39424e"/>
+<rect x="750.373" y="323.486" width="7.0339" height="28.5142" rx="1.5" fill="#39424e"/>
+<rect x="760.407" y="323.384" width="7.0339" height="28.6158" rx="1.5" fill="#39424e"/>
+<rect x="770.441" y="323.209" width="7.0339" height="28.7907" rx="1.5" fill="#39424e"/>
+<rect x="780.475" y="324.163" width="7.0339" height="27.837" rx="1.5" fill="#39424e"/>
+<rect x="790.508" y="322.458" width="7.0339" height="29.5415" rx="1.5" fill="#39424e"/>
+<rect x="799.542" y="219.56" width="10.0339" height="132.44" rx="2" fill="url(#heat)"/>
+<text x="817.576" y="232.56" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#e6edf3" font-weight="600">77 ms</text>
+<text x="817.576" y="251.56" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8b949e">delayed call</text>
+<rect x="810.576" y="323.263" width="7.0339" height="28.7372" rx="1.5" fill="#39424e"/>
+<rect x="820.61" y="323.234" width="7.0339" height="28.7663" rx="1.5" fill="#39424e"/>
+<rect x="830.644" y="323.22" width="7.0339" height="28.7799" rx="1.5" fill="#39424e"/>
+<rect x="840.678" y="324.263" width="7.0339" height="27.7365" rx="1.5" fill="#39424e"/>
+<rect x="850.712" y="322.604" width="7.0339" height="29.3963" rx="1.5" fill="#39424e"/>
+<rect x="860.746" y="323.309" width="7.0339" height="28.6906" rx="1.5" fill="#39424e"/>
+<rect x="870.78" y="323.179" width="7.0339" height="28.8207" rx="1.5" fill="#39424e"/>
+<rect x="880.814" y="323.259" width="7.0339" height="28.7414" rx="1.5" fill="#39424e"/>
+<rect x="890.847" y="323.612" width="7.0339" height="28.3877" rx="1.5" fill="#39424e"/>
+<rect x="900.881" y="324.061" width="7.0339" height="27.9386" rx="1.5" fill="#39424e"/>
+<rect x="910.915" y="322.438" width="7.0339" height="29.5625" rx="1.5" fill="#39424e"/>
+<rect x="920.949" y="322.991" width="7.0339" height="29.0092" rx="1.5" fill="#39424e"/>
+<rect x="930.983" y="323.743" width="7.0339" height="28.2567" rx="1.5" fill="#39424e"/>
+<rect x="941.017" y="323.347" width="7.0339" height="28.6531" rx="1.5" fill="#39424e"/>
+<rect x="951.051" y="323.375" width="7.0339" height="28.6249" rx="1.5" fill="#39424e"/>
+<rect x="961.085" y="323.887" width="7.0339" height="28.1127" rx="1.5" fill="#39424e"/>
+<rect x="971.119" y="322.268" width="7.0339" height="29.7319" rx="1.5" fill="#39424e"/>
+<rect x="981.153" y="323.818" width="7.0339" height="28.1819" rx="1.5" fill="#39424e"/>
+<rect x="991.186" y="323.321" width="7.0339" height="28.6789" rx="1.5" fill="#39424e"/>
+<rect x="1001.22" y="323.023" width="7.0339" height="28.977" rx="1.5" fill="#39424e"/>
+<rect x="1011.25" y="323.47" width="7.0339" height="28.5298" rx="1.5" fill="#39424e"/>
+<rect x="1021.29" y="324.346" width="7.0339" height="27.654" rx="1.5" fill="#39424e"/>
+<rect x="1031.32" y="322.51" width="7.0339" height="29.4901" rx="1.5" fill="#39424e"/>
+<rect x="1041.36" y="322.999" width="7.0339" height="29.0013" rx="1.5" fill="#39424e"/>
+<rect x="1051.39" y="323.482" width="7.0339" height="28.5183" rx="1.5" fill="#39424e"/>
+<rect x="1061.42" y="323.269" width="7.0339" height="28.7305" rx="1.5" fill="#39424e"/>
+<rect x="1071.46" y="323.396" width="7.0339" height="28.6038" rx="1.5" fill="#39424e"/>
+<rect x="1080.49" y="183.44" width="10.0339" height="168.56" rx="2" fill="url(#heat)"/>
+<text x="1073.49" y="196.44" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#e6edf3" text-anchor="end" font-weight="600">98 ms</text>
+<text x="1073.49" y="215.44" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8b949e" text-anchor="end">event handler</text>
+<rect x="1091.53" y="321.212" width="7.0339" height="30.7878" rx="1.5" fill="#39424e"/>
+<rect x="1101.56" y="315.533" width="7.0339" height="36.4669" rx="1.5" fill="#39424e"/>
+<rect x="1111.59" y="323.35" width="7.0339" height="28.65" rx="1.5" fill="#39424e"/>
+<rect x="1121.63" y="323.614" width="7.0339" height="28.386" rx="1.5" fill="#39424e"/>
+<rect x="1131.66" y="323.435" width="7.0339" height="28.5654" rx="1.5" fill="#39424e"/>
+<rect x="1141.69" y="322.805" width="7.0339" height="29.1946" rx="1.5" fill="#39424e"/>
+<rect x="1151.73" y="324.753" width="7.0339" height="27.247" rx="1.5" fill="#39424e"/>
+<rect x="1161.76" y="322.317" width="7.0339" height="29.6829" rx="1.5" fill="#39424e"/>
+<rect x="1171.8" y="323.298" width="7.0339" height="28.7023" rx="1.5" fill="#39424e"/>
+<rect x="1181.83" y="323.328" width="7.0339" height="28.6724" rx="1.5" fill="#39424e"/>
+<rect x="1191.86" y="323.617" width="7.0339" height="28.3829" rx="1.5" fill="#39424e"/>
+<rect x="1201.9" y="323.286" width="7.0339" height="28.714" rx="1.5" fill="#39424e"/>
+<rect x="1211.93" y="324.271" width="7.0339" height="27.7292" rx="1.5" fill="#39424e"/>
+<rect x="1221.97" y="321.663" width="7.0339" height="30.3368" rx="1.5" fill="#39424e"/>
+<path d="M48 352.5H1232" stroke="#484f58"/>
 </svg>
