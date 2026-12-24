@@ -30,5 +30,14 @@ namespace Hotspot
 
         [Description("Where 'hotspot share' uploads a report when you ask for a link. Nothing is ever uploaded on its own. Clear this to disable 'hotspot share'.")]
         public string ShareUrl { get; set; } = "https://hotspot.enzoku.com";
+
+        [Description("Ask GitHub when the server starts, and at most once a day when a new round loads, whether a newer Hotspot is out, and say so in the console. Nothing is downloaded and nothing about your server is sent.")]
+        public bool UpdateCheck { get; set; } = true;
+
+        [Description("Show the big Hotspot logo in the console when the server is up. It needs a window about 110 characters wide; turn it off for a small block.")]
+        public bool StartupLogo { get; set; } = true;
+
+        [Description("Give the logo a different look around Christmas, New Year, Easter, the 4th of July and Halloween.")]
+        public bool HolidayLogos { get; set; } = true;
     }
 }
