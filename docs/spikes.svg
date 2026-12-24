@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 464" width="1200" height="464" role="img" aria-label="Five slow frames and the call that held each of them up">
+<rect x="0.5" y="0.5" width="1199" height="463" rx="14" fill="#0d1117" stroke="#30363d"/>
+<text x="36" y="48" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="22" fill="#e6edf3" font-weight="600">Five slow frames, and what held them up</text>
+<text x="36" y="74" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#8b949e">From one test run with 20 dummies. HotspotLab causes these hitches on purpose.</text>
+<text x="36" y="135" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e">13:50:04</text>
+<path d="M291.667 115v32" stroke="#8b949e" stroke-dasharray="3 3"/>
+<text x="291.667" y="109" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8b949e" text-anchor="middle">normal frame, 16.7 ms</text>
+<rect x="130" y="122" width="162.96" height="18" fill="#39424e"/>
+<rect x="292.96" y="122" width="784.73" height="18" fill="#ff5a4e"/>
+<rect x="1077.69" y="122" width="2.91" height="18" fill="#6e7681"/>
+<text x="1092.6" y="136" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" fill="#e6edf3" font-weight="600">98 ms</text>
+<text x="292.96" y="160" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#c9d1d9" xml:space="preserve" style="white-space:pre"><tspan fill="#ff5a4e">80.9 ms</tspan>  ServerEvents.CommandExecuted -&gt; LabPlugin.OnCommandExecuted</text>
+<text x="36" y="197" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e">13:50:11</text>
+<path d="M291.667 177v32" stroke="#8b949e" stroke-dasharray="3 3"/>
+<rect x="130" y="184" width="77.6" height="18" fill="#39424e"/>
+<rect x="207.6" y="184" width="690.64" height="18" fill="#d2a8ff"/>
+<rect x="898.24" y="184" width="7.76" height="18" fill="#6e7681"/>
+<text x="918" y="198" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" fill="#e6edf3" font-weight="600">80 ms</text>
+<text x="207.6" y="222" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#c9d1d9" xml:space="preserve" style="white-space:pre"><tspan fill="#d2a8ff">71.2 ms</tspan>  postfix on NetworkServer.NetworkLateUpdate (LabPlugin.LateUpdatePostfix)</text>
+<text x="36" y="259" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e">13:50:29</text>
+<path d="M291.667 239v32" stroke="#8b949e" stroke-dasharray="3 3"/>
+<rect x="130" y="246" width="70.81" height="18" fill="#39424e"/>
+<rect x="200.81" y="246" width="690.64" height="18" fill="#ffb347"/>
+<rect x="891.45" y="246" width="4.85" height="18" fill="#6e7681"/>
+<text x="908.3" y="260" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" fill="#e6edf3" font-weight="600">79 ms</text>
+<text x="200.81" y="284" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#c9d1d9" xml:space="preserve" style="white-space:pre"><tspan fill="#ffb347">71.2 ms</tspan>  BusyComponent.Update</text>
+<text x="36" y="321" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e">13:50:41</text>
+<path d="M291.667 301v32" stroke="#8b949e" stroke-dasharray="3 3"/>
+<rect x="130" y="308" width="149.38" height="18" fill="#39424e"/>
+<rect x="279.38" y="308" width="587.82" height="18" fill="#6cb6ff"/>
+<rect x="867.2" y="308" width="9.7" height="18" fill="#6e7681"/>
+<text x="888.9" y="322" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" fill="#e6edf3" font-weight="600">77 ms</text>
+<text x="279.38" y="346" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#c9d1d9" xml:space="preserve" style="white-space:pre"><tspan fill="#6cb6ff">60.6 ms</tspan>  MEC _DelayedCall -&gt; LabCommand.Execute (lambda)</text>
+<text x="36" y="383" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e">13:50:58</text>
+<path d="M291.667 363v32" stroke="#8b949e" stroke-dasharray="3 3"/>
+<rect x="130" y="370" width="158.11" height="18" fill="#39424e"/>
+<rect x="288.11" y="370" width="782.79" height="18" fill="#ff5a4e"/>
+<rect x="1070.9" y="370" width="9.7" height="18" fill="#6e7681"/>
+<text x="1092.6" y="384" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" fill="#e6edf3" font-weight="600">98 ms</text>
+<text x="288.11" y="408" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" fill="#c9d1d9" xml:space="preserve" style="white-space:pre"><tspan fill="#ff5a4e">80.7 ms</tspan>  ServerEvents.CommandExecuted -&gt; LabPlugin.OnCommandExecuted</text>
+<rect x="130" y="427" width="12" height="12" rx="2" fill="#39424e"/>
+<text x="149" y="438" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e">rest of the frame</text>
+<rect x="310" y="427" width="12" height="12" rx="2" fill="#ff5a4e"/>
+<text x="329" y="438" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e">event handler</text>
+<rect x="460" y="427" width="12" height="12" rx="2" fill="#d2a8ff"/>
+<text x="479" y="438" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e">Harmony patch</text>
+<rect x="610" y="427" width="12" height="12" rx="2" fill="#ffb347"/>
+<text x="629" y="438" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e">component</text>
+<rect x="760" y="427" width="12" height="12" rx="2" fill="#6cb6ff"/>
+<text x="779" y="438" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e">delayed call</text>
+</svg>

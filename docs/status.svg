@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 476" width="1200" height="476" role="img" aria-label="Output of the hotspot command">
+<rect x="0.5" y="0.5" width="1199" height="475" rx="14" fill="#0d1117" stroke="#30363d"/>
+<rect x="0.5" y="0.5" width="1199" height="475" rx="14" fill="#161b22" stroke="#30363d"/>
+<path d="M1 44V15A14 14 0 0 1 15 1H1185A14 14 0 0 1 1199 15V44Z" fill="#21262d"/>
+<circle cx="26" cy="23" r="6" fill="#ff5f56"/>
+<circle cx="46" cy="23" r="6" fill="#ffbd2e"/>
+<circle cx="66" cy="23" r="6" fill="#27c93f"/>
+<text x="600" y="28" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" text-anchor="middle">server console</text>
+<text x="36" y="82" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#e6edf3" xml:space="preserve" style="white-space:pre"><tspan fill="#56d364">&gt;</tspan> hotspot</text>
+<text x="36" y="114" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre"><tspan fill="#ffb347">Stuttering:</tspan> 5 slow frames since measuring started, the last at 13:50:58 (<tspan fill="#ff5a4e">98 ms</tspan>).</text>
+<text x="36" y="137" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">Mostly <tspan fill="#ff5a4e">HotspotLab</tspan> (ServerEvents.CommandExecuted -&gt; LabPlugin.OnCommandExecuted), 80.7 ms.</text>
+<text x="36" y="172" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">Measuring for 1 min 26 s. 20 players.</text>
+<text x="36" y="195" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">Tick rate 59.8 of 60 (3586 frames in the last minute)</text>
+<text x="36" y="218" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">Frame time avg 16.73 ms, p95 17.37 ms, p99 18.16 ms, worst ever 98 ms</text>
+<text x="36" y="241" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">Live: 935 networked objects, 0 ragdolls, 447 pickups, 0 toys, 35 coroutines</text>
+<text x="36" y="276" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e" xml:space="preserve" style="white-space:pre">Main thread time per second, by plugin:</text>
+<text x="36" y="299" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">    55.96 ms/s  <tspan fill="#ffb347">HotspotLab</tspan></text>
+<rect x="420" y="286" width="503.64" height="15" rx="3" fill="#ffb347"/>
+<text x="36" y="322" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">     0.07 ms/s  <tspan fill="#c9d1d9">SCP:SL</tspan></text>
+<rect x="420" y="309" width="2" height="15" rx="3" fill="#484f58"/>
+<text x="36" y="345" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">     0.00 ms/s  <tspan fill="#c9d1d9">Hotspot</tspan></text>
+<rect x="420" y="332" width="2" height="15" rx="3" fill="#484f58"/>
+<text x="36" y="380" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#8b949e" xml:space="preserve" style="white-space:pre">Heaviest single things:</text>
+<text x="36" y="403" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">    23.54 ms/s, max <tspan fill="#ff5a4e">71.2 ms</tspan>  HotspotLab  BusyComponent.Update</text>
+<text x="36" y="426" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">    17.83 ms/s, max 0.4 ms  HotspotLab  LabPlugin.BusyLoop</text>
+<text x="36" y="449" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#c9d1d9" xml:space="preserve" style="white-space:pre">    10.02 ms/s, max <tspan fill="#ff5a4e">71.2 ms</tspan>  HotspotLab  postfix on NetworkServer.NetworkLateUpdate (LabPlugin.LateUpdatePostfix)</text>
+</svg>
