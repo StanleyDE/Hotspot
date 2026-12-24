@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -49,6 +50,7 @@ namespace Hotspot.Tests
             Run("A spike keeps what the timed calls took", SpikeFromProbes);
             Run("Times from another day carry their date", DatedTimes);
             Run("Report has the Hotspot version and the last network capture", VersionAndNetwork);
+            Run("A network capture stops on real time", NetworkCaptureStops);
             Run("deep on turns on patches and components, deep off stops both", DeepArguments);
             Run("share normalizes URLs and reads JSON fields", ShareUrlAndJson);
             Run("share uploads a report and surfaces server errors", ShareUploadRoundtrip);
@@ -888,6 +890,26 @@ namespace Hotspot.Tests
 
             snapshot.NetworkStarted = Noon.AddDays(-1);
             Check(Report.Format(snapshot, new string[0]).Contains("started 2026-12-19 12:00:00:"), "yesterday's capture has its date");
+        }
+
+        private static void NetworkCaptureStops()
+        {
+            long second = Stopwatch.Frequency;
+            long before = Stopwatch.GetTimestamp();
+            NetworkCapture.Start(30);
+            long after = Stopwatch.GetTimestamp();
+            NetworkCapture.StopIfDue(before + 29 * second);
+            Check(NetworkCapture.Running, "still recording after 29 s");
+            NetworkCapture.StopIfDue(after + 30 * second);
+            Check(!NetworkCapture.Running, "over after 30 s");
+
+            NetworkCapture.Start(5);
+            before = Stopwatch.GetTimestamp();
+            NetworkCapture.Start(60);
+            NetworkCapture.StopIfDue(before + 10 * second);
+            Check(NetworkCapture.Running, "a new recording isn't cut short by the old one");
+            NetworkCapture.Stop();
+            Check(!NetworkCapture.Running, "stopped by hand");
         }
 
         private static void DeepArguments()

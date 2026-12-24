@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using Mirror;
@@ -21,28 +22,28 @@ namespace Hotspot
 
         public static DateTime Started => _started.ToLocalTime();
 
-        // The stop timer belongs to one recording. A new recording kills it, otherwise
-        // the old timer would end the new recording early.
-        private static MEC.CoroutineHandle _stopTimer;
+        private static long _stopAt;
 
-        public static void Start(float seconds)
+        public static void Start(double seconds)
         {
             Stop();
-            _stopTimer = MEC.Timing.CallDelayed(seconds, Stop);
+            _stopAt = Stopwatch.GetTimestamp() + (long)(seconds * Stopwatch.Frequency);
             Seen.Clear();
             _started = DateTime.UtcNow;
             NetworkDiagnostics.OutMessageEvent += OnSend;
             Running = true;
         }
 
+        // Called by the frame clock. A MEC timer runs on game time, which idle mode slows down
+        // a hundred times: 30 seconds on an empty server took 50 minutes.
+        public static void StopIfDue(long now)
+        {
+            if (Running && now >= _stopAt)
+                Stop();
+        }
+
         public static void Stop()
         {
-            if (_stopTimer.IsValid)
-            {
-                MEC.Timing.KillCoroutines(_stopTimer);
-                _stopTimer = default;
-            }
-
             if (!Running)
                 return;
 

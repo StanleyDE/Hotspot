@@ -217,6 +217,7 @@ namespace Hotspot
             _last = now;
             Watchdog.Beat(now);
             Profiler.UpdatePause();
+            NetworkCapture.StopIfDue(now);
 
             if (Frames.RestartEnding)
             {
