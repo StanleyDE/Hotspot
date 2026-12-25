@@ -44,6 +44,9 @@ namespace Hotspot
                     return pair.Key.Name;
             }
 
+            if (Exiled.Plugins().TryGetValue(assembly, out string exiled))
+                return exiled;
+
             string name = assembly.GetName().Name;
             if (GameAssemblies.Contains(name) || name.StartsWith("Unity", StringComparison.Ordinal))
                 return Game;

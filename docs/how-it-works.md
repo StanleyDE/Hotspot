@@ -6,6 +6,8 @@
 
 **Events.** Every handler on a LabAPI event gets a timer around it, including handlers that subscribed before Hotspot loaded. Unsubscribing works as before. If a handler throws, LabAPI's error line looks the same and names the plugin that threw; the stack trace has one extra line from the wrapper.
 
+**EXILED events.** If EXILED is installed, handlers on its events get the same timer. Hotspot looks for new ones every two seconds, so the first calls of a handler that subscribes in the middle of a round can be missing. Hotspot doesn't need EXILED and does nothing here without it.
+
 **Coroutines.** Every MEC coroutine is timed step by step. `Timing.CallDelayed` and similar helpers are charged to the plugin whose method they call, not to MEC. The same goes for coroutines wrapped in `CancelWith` or `PauseWith`.
 
 **Patches and components.** `hotspot deep on` puts a small timing patch on other plugins' Harmony prefixes, postfixes and finalizers, and on `Update`, `LateUpdate` and `FixedUpdate` of components from plugins and from libraries in `dependencies`.
@@ -17,6 +19,8 @@
 **Calls inside calls.** If a handler calls a patched method that is timed as well, the patch keeps its time and it's subtracted from the handler. The handler shows it as `[+0.07 ms/s in timed calls inside]`. Sums per plugin never count anything twice.
 
 **Memory.** Hotspot reads allocations per thread if the runtime can do that. Unity's Mono can't, so there it takes the growth of the managed heap. That's a bit more than the code asked for, because the garbage collector rounds every object up. Allocations from other threads are included, and a collection in the middle of a call hides what was allocated. It's good enough to find the big allocators, not for exact numbers.
+
+**Startup.** Counting starts over at the first lobby. Loading plugins takes seconds once and would sit at the top of the list for hours.
 
 **Idle mode.** While the server is empty and idles, the clock behind every per-second number stops and calls aren't counted, only errors are. "Measuring for" is the time the server was really running.
 

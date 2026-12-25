@@ -49,7 +49,8 @@ namespace Hotspot.Probes
             Assembly self = typeof(MethodProbe).Assembly;
             List<(MethodBase Method, string What)> wanted = new List<(MethodBase, string)>();
 
-            foreach (Assembly assembly in PluginLoader.Plugins.Values.Concat(PluginLoader.Dependencies).Distinct())
+            foreach (Assembly assembly in PluginLoader.Plugins.Values.Concat(PluginLoader.Dependencies)
+                .Concat(Exiled.Plugins().Keys).Concat(Exiled.Dependencies()).Distinct())
             {
                 if (assembly == self || assembly == typeof(Harmony).Assembly)
                     continue;

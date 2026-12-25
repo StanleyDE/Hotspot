@@ -31,7 +31,7 @@ namespace Hotspot
 
         public override string Author => "StanleyDE";
 
-        public override Version Version => new Version(1, 6, 0);
+        public override Version Version => new Version(1, 7, 0);
 
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 
@@ -54,7 +54,10 @@ namespace Hotspot
             {
                 EventProbe probe = new EventProbe();
                 if (TryStart("Event timing", probe.Enable, probe.Disable))
+                {
                     _events = probe;
+                    ExiledProbe.Start();
+                }
             }
 
             if (Config.ProfileCoroutines)
@@ -103,7 +106,8 @@ namespace Hotspot
             if (_clock != null)
                 UnityEngine.Object.Destroy(_clock);
 
-            Probes.MethodProbe.Stop();
+            MethodProbe.Stop();
+            ExiledProbe.Stop();
             NetworkCapture.Stop();
             _coroutines?.Disable();
             _events?.Disable();
@@ -126,6 +130,7 @@ namespace Hotspot
             Frames.RestartEnding = true;
             Owners.Forget();
             Census.ForgetRound();
+            ExiledProbe.Scan();
 
             if (Config.DeepTimingOnStart && MethodProbe.Count == 0)
             {
@@ -144,6 +149,10 @@ namespace Hotspot
                 return;
 
             _greeted = true;
+
+            // Loading everything, above all EXILED, takes seconds once and would top the list for hours.
+            Profiler.Reset();
+
             (int handlers, int plugins) = EventProbe.CountOfPlugins();
             string body = Startup.Body(handlers, plugins, MethodProbe.Count, _events != null, _coroutines != null, Config.FreezeSeconds > 0);
             Logo logo = !Config.StartupLogo ? null : Config.HolidayLogos ? Logo.For(DateTime.Now) : Logo.Normal;
