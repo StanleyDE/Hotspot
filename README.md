@@ -50,7 +50,7 @@ The freeze file is written by a separate thread while the main thread is still s
      - hotspot.view
    ```
 
-You need SCP:SL 15.0 (public beta or early access) with LabAPI 2.0.0. EXILED 10.0.0-beta1 can run next to it. I test on Windows; Linux should work, but if something looks off there, please open an issue.
+You need SCP:SL 15.0 (public beta or early access) with LabAPI 2.0.0. It works with EXILED 10 too (tested with 10.0.0-beta1): install it the same way, and EXILED plugins show up by name with their event handlers and coroutines. I test on Windows; Linux should work, but if something looks off there, please open an issue.
 
 ## <a name="commands"></a><img src="docs/icons/terminal.svg" width="30" align="absmiddle" alt=""> Commands
 
@@ -113,7 +113,7 @@ About 80 to 90 ns per event handler call. A busy server makes a few thousand of 
 
 - The game's own code outside coroutines, physics and the network layer. A slow frame shows that part as time Hotspot didn't see, and if it was most of the frame, no plugin gets the blame.
 - Harmony transpilers. They change the game's code directly, so there is nothing separate to time.
-- EXILED's own events. EXILED plugins that use them aren't timed per handler, only their coroutines are.
+- Events that EXILED plugins define themselves. EXILED's own events are timed.
 - The conditions in `Timing.WaitUntilTrue` and `WaitUntilFalse`, which MEC checks outside the coroutine.
 
 If a game update breaks something Hotspot relies on, that part turns itself off with a warning and the rest keeps running.

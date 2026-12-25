@@ -284,6 +284,7 @@ namespace Hotspot
             if (Trace.Frame(frameStart, now - frameStart) && HotspotPlugin.Instance != null)
                 Trace.WriteInBackground(HotspotPlugin.Instance.ReportFolder);
 
+            Probes.ExiledProbe.Tick(now);
             Outbox.Deliver(Log);
 
             while (Watchdog.TryTakeMessage(out string freezeMessage))

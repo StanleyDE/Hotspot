@@ -30,6 +30,7 @@ namespace Hotspot.Tests
             Run("Event wrappers: priority order, unsubscribe, duplicates, disable", EventWrappers);
             Run("Coroutine wrappers: the running inner coroutine is found", InnerCoroutineField);
             Run("Event argument found on a subclass of LabEvent<T>", EventArgumentOfSubclass);
+            Run("EXILED handlers: timed, unsubscribe still works", ExiledHandlers);
             Run("Trace file from a handed-over buffer", TraceFile);
             Run("FrameGate skips idle, restarts and transition frames", FrameGateSkips);
             Run("Alloc baseline and per-call delta", AllocBaselineAndDelta);
@@ -209,6 +210,111 @@ namespace Hotspot.Tests
             StringWriter w = new StringWriter();
             Trace.Json(w, "a\"b\\c\nd");
             Check(w.ToString() == "\"a\\\"b\\\\c\\u000ad\"", w.ToString());
+        }
+
+        public delegate void ExiledTestHandler<T>(T ev);
+
+        // Same shape as Exiled.Events.Features.Event<T>.
+        private sealed class FakeExiledEvent<T>
+        {
+            private readonly List<Registration> innerEvent = new List<Registration>();
+
+            public static FakeExiledEvent<T> operator -(FakeExiledEvent<T> ev, ExiledTestHandler<T> handler)
+            {
+                ev.Unsubscribe(handler);
+                return ev;
+            }
+
+            public void Subscribe(ExiledTestHandler<T> handler, int priority = 0) => innerEvent.Add(new Registration(handler, priority));
+
+            public void Unsubscribe(ExiledTestHandler<T> handler)
+            {
+                int index = innerEvent.FindIndex(p => p.Handler == handler);
+                if (index != -1)
+                    innerEvent.RemoveAt(index);
+            }
+
+            public void Invoke(T arg)
+            {
+                foreach (Registration registration in innerEvent.ToArray())
+                    registration.Handler(arg);
+            }
+
+            public string List => string.Join(",", innerEvent.Select(r => r.Handler.Method.Name + r.Priority));
+
+            private record Registration(ExiledTestHandler<T> Handler, int Priority);
+        }
+
+        private static void ExiledHandlers()
+        {
+            Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
+            CallStack.Clear();
+            FakeExiledEvent<string> hurting = new FakeExiledEvent<string>();
+            FakeExiledEvent<Version> died = new FakeExiledEvent<Version>();
+            FakeExiledEvent<Uri> unknown = new FakeExiledEvent<Uri>();
+            int hits = 0;
+            void OnHurting(string ev) => hits++;
+            void OnDied(Version ev) => hits += 10;
+            void OnThrow(Version ev) => throw new InvalidOperationException("boom");
+            void OnUnknown(Uri ev) => hits += 100;
+            hurting.Subscribe(OnHurting, 5);
+            died.Subscribe(OnDied);
+            string before = hurting.List;
+
+            Action<string> logError = ExiledProbe.LogError;
+            List<string> errors = new List<string>();
+            ExiledProbe.LogError = errors.Add;
+            Probe Find(string start) => Profiler.All.SingleOrDefault(p => p.What.StartsWith(start, StringComparison.Ordinal));
+            try
+            {
+                ExiledProbe.Start();
+                ExiledProbe.Watch(new List<KeyValuePair<object, string>>
+                {
+                    new KeyValuePair<object, string>(hurting, "Exiled Player.Hurting"),
+                    new KeyValuePair<object, string>(died, "Exiled Player.Died"),
+                });
+                ExiledProbe.Scan();
+                Check(ExiledProbe.Count == 2, "both handlers wrapped, got " + ExiledProbe.Count);
+
+                hurting.Invoke("a");
+                died.Invoke(new Version(1, 0));
+                Check(hits == 11, "every handler ran once, hits " + hits);
+                Check(Find("Exiled Player.Hurting")?.Calls == 1 && Find("Exiled Player.Died")?.Calls == 1, "both timed");
+
+                hurting -= OnHurting;
+                died -= OnDied;
+                hurting.Invoke("a");
+                died.Invoke(new Version(1, 0));
+                Check(hits == 11, "a plugin can still unsubscribe, hits " + hits);
+                Check(ExiledProbe.Count == 0, "and its wrapper is gone");
+
+                unknown.Subscribe(OnUnknown);
+                unknown -= OnUnknown;
+                unknown.Invoke(null);
+                Check(hits == 11, "unsubscribing from an event Hotspot doesn't know works too");
+
+                // Added while a round is running.
+                died.Subscribe(OnThrow);
+                hurting.Subscribe(OnHurting, 5);
+                ExiledProbe.Scan();
+                died.Invoke(new Version(1, 0));
+                Check(errors.Count == 1 && errors[0].Contains("OnThrow") && errors[0].Contains("boom"), "the error names the plugin's method");
+                Check(Profiler.All.Any(p => p.What.StartsWith("Exiled Player.Died", StringComparison.Ordinal) && p.Errors == 1), "and is counted");
+                Check(CallStack.Depth == 0, "stack empty after the throw");
+
+                ExiledProbe.Stop();
+                Check(hurting.List == before, $"list as before after stopping: {hurting.List}, was {before}");
+                hurting -= OnHurting;
+                hurting.Invoke("a");
+                Check(hits == 11, "unsubscribe is EXILED's own again");
+            }
+            finally
+            {
+                ExiledProbe.Stop();
+                ExiledProbe.LogError = logError;
+                Profiler.Drop(p => p.What.StartsWith("Exiled ", StringComparison.Ordinal));
+                Profiler.Touched.Clear();
+            }
         }
 
         private static void EventWrappers()

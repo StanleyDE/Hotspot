@@ -87,7 +87,7 @@ namespace Hotspot.Probes
             get
             {
                 lock (Sync)
-                    return OriginalOf.Count;
+                    return OriginalOf.Count + ExiledProbe.Count;
             }
         }
 
@@ -96,8 +96,9 @@ namespace Hotspot.Probes
         {
             lock (Sync)
             {
-                List<Assembly> assemblies = OriginalOf.Values.Select(h => h.Method.DeclaringType?.Assembly)
-                    .Where(a => a != typeof(EventProbe).Assembly && PluginLoader.Plugins.ContainsValue(a)).ToList();
+                HashSet<Assembly> plugins = new HashSet<Assembly>(PluginLoader.Plugins.Values.Concat(Exiled.Plugins().Keys));
+                List<Assembly> assemblies = OriginalOf.Values.Select(h => h.Method.DeclaringType?.Assembly).Concat(ExiledProbe.Assemblies())
+                    .Where(a => a != typeof(EventProbe).Assembly && plugins.Contains(a) && !Exiled.IsOwn(a)).ToList();
                 return (assemblies.Count, assemblies.Distinct().Count());
             }
         }
