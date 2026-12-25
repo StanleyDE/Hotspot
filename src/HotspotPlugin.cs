@@ -31,7 +31,7 @@ namespace Hotspot
 
         public override string Author => "StanleyDE";
 
-        public override Version Version => new Version(1, 5, 0);
+        public override Version Version => new Version(1, 6, 0);
 
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 

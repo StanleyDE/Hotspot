@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using CommandSystem;
 using LabApi.Features.Permissions;
+using RemoteAdmin;
 
 namespace Hotspot
 {
@@ -21,7 +22,7 @@ namespace Hotspot
             "hotspot                 tick rate, frame times and time per plugin\n" +
             "hotspot top [n] [name]  the most expensive event handlers and coroutines, optionally for one plugin\n" +
             "hotspot top max ...     the same, sorted by the longest call; also alloc (KB/s) or calls\n" +
-            "hotspot spikes [n]      the slowest recent frames and what ran in them\n" +
+            "hotspot spikes [n]      the latest slow frames and what ran in them\n" +
             "hotspot entities        ragdolls, pickups, toys, networked objects and coroutines per plugin\n" +
             "hotspot patches [name]  Harmony patches per plugin\n" +
             "hotspot threads         CPU use per thread since the last call\n" +
@@ -29,10 +30,10 @@ namespace Hotspot
             "hotspot deep patches    also time every Harmony patch method (adds a moment of lag while patching)\n" +
             "hotspot deep components also time Update methods in plugins and dependencies (add a name for just one)\n" +
             "hotspot deep off        stop all deep timing\n" +
-            "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30), or show the last capture\n" +
+            "hotspot network [s]     record outgoing traffic per message type for s seconds (default 30) and show it when done, or show the last capture\n" +
             "hotspot trace [s]       records every timed call for s seconds (default 10) into a file for ui.perfetto.dev\n" +
             "hotspot report          writes everything measured so far to a file, with the last network capture if there is one\n" +
-            "hotspot share           uploads a report to the web viewer and logs a link, plus one to delete it again\n" +
+            "hotspot share           uploads a report to the web viewer and gives you a link, plus one to delete it again\n" +
             "hotspot reset           starts measuring from zero";
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
@@ -50,6 +51,8 @@ namespace Hotspot
                 return false;
             }
 
+            Action<string, bool> reply = ReplyTo(sender);
+            string where = reply == null ? "in the server console" : "here and in the server console";
             string sub = arguments.Count > 0 ? arguments.At(0).ToLowerInvariant() : "status";
             switch (sub)
             {
@@ -90,15 +93,15 @@ namespace Hotspot
                     if (arguments.Count > 1 && int.TryParse(arguments.At(1), out int seconds) && seconds > 0)
                     {
                         int clamped = Math.Min(seconds, 600);
-                        NetworkCapture.Start(clamped);
-                        response = $"Recording outgoing traffic for {clamped} s. Run 'hotspot network' afterwards.";
+                        NetworkCapture.Start(clamped, reply);
+                        response = $"Recording outgoing traffic for {clamped} s. The result shows up here when it's done.";
                         return true;
                     }
 
                     if (!NetworkCapture.Running && !NetworkCapture.HasData)
                     {
-                        NetworkCapture.Start(30);
-                        response = "Recording outgoing traffic for 30 s. Run 'hotspot network' afterwards.";
+                        NetworkCapture.Start(30, reply);
+                        response = "Recording outgoing traffic for 30 s. The result shows up here when it's done.";
                         return true;
                     }
 
@@ -108,14 +111,14 @@ namespace Hotspot
                 case "trace":
                 {
                     int traceSeconds = Math.Min(Number(arguments, 1, 10), 60);
-                    Trace.Start(traceSeconds);
-                    response = $"Recording a trace for {traceSeconds} s. The file path shows up in the server console when it's done.";
+                    Trace.Start(traceSeconds, reply);
+                    response = $"Recording a trace for {traceSeconds} s. The file path shows up {where} when it's done.";
                     return true;
                 }
 
                 case "report":
-                    Report.WriteInBackground(plugin.ReportFolder);
-                    response = "Writing report in the background. The file path shows up in the server console when it's done.";
+                    Report.WriteInBackground(plugin.ReportFolder, reply: reply);
+                    response = $"Writing report in the background. The file path shows up {where} when it's done.";
                     return true;
 
                 case "share":
@@ -131,8 +134,8 @@ namespace Hotspot
                         return false;
                     }
 
-                    Share.UploadInBackground(plugin.Config.ShareUrl);
-                    response = "Uploading report in the background. The link shows up in the server console when it's done.";
+                    Share.UploadInBackground(plugin.Config.ShareUrl, reply);
+                    response = $"Uploading report in the background. The link shows up {where} when it's done.";
                     return true;
 
                 case "reset":
@@ -144,6 +147,23 @@ namespace Hotspot
                     response = Help;
                     return sub == "help";
             }
+        }
+
+        // Null for the server console, which gets every result anyway.
+        private static Action<string, bool> ReplyTo(ICommandSender sender)
+        {
+            if (!(sender is CommandSender target) || sender is ServerConsoleSender)
+                return null;
+
+            return (text, ok) =>
+            {
+                // They may have left by the time it's done.
+                if (!target.Available() || (target is PlayerCommandSender player && player.ReferenceHub == null))
+                    return;
+
+                // The part before the # is what the game puts in front of a command's own answer.
+                target.RaReply("HOTSPOT#" + text, ok, true, string.Empty);
+            };
         }
 
         private static string Deep(string what, string filter)

@@ -22,7 +22,7 @@
 
 **Other threads.** An event raised from a background thread is counted but not timed.
 
-**Freezes.** The frame component writes down the time every frame. A second thread checks it four times a second and reads the list of open calls when nothing has happened for `freeze_seconds`. Idle mode and round restarts don't count.
+**Freezes.** The frame component writes down the time every frame. A second thread checks it four times a second and reads the list of open calls when nothing has happened for `freeze_seconds`. An empty server in idle mode only makes one frame a second, so there it waits at least 10 seconds. Round restarts don't count.
 
 **Reports.** The 10-second timeline in a report covers the last 30 minutes.
 

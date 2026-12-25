@@ -54,7 +54,7 @@ You need SCP:SL 15.0 (public beta or early access) with LabAPI 2.0.0. EXILED 10.
 
 ## <a name="commands"></a><img src="docs/icons/terminal.svg" width="30" align="absmiddle" alt=""> Commands
 
-`hs` is short for `hotspot`.
+`hs` is short for `hotspot`. Results that take a moment, like the link from `hotspot share`, come back to whoever typed the command.
 
 | Command | |
 |---|---|
@@ -64,7 +64,7 @@ You need SCP:SL 15.0 (public beta or early access) with LabAPI 2.0.0. EXILED 10.
 | `hotspot spikes [n]` | The latest slow frames and what ran in them |
 | `hotspot entities` | Objects, pickups, ragdolls, toys and running coroutines, and how many were added since the round started |
 | `hotspot deep on` | Also time Harmony patches and the `Update` methods of plugin components. `deep patches` and `deep components [name]` do one of the two, `deep off` stops both |
-| `hotspot network [s]` | Record outgoing traffic per message type, 30 seconds by default |
+| `hotspot network [s]` | Record outgoing traffic per message type, 30 seconds by default, and show it when it's done |
 | `hotspot trace [s]` | Record every timed call into a file for [Perfetto](https://ui.perfetto.dev) or [speedscope](https://www.speedscope.app), 10 seconds by default |
 | `hotspot patches [plugin]` | Every Harmony patch and who owns it |
 | `hotspot threads` | CPU use per thread since the last time you ran it (Linux only) |
@@ -94,7 +94,7 @@ Files you open there stay in your browser. Only `hotspot share` uploads anything
 | `spike_threshold_ms` | `50` | A frame that takes longer counts as slow |
 | `spike_history` | `50` | How many slow frames to keep |
 | `log_spikes` | `true` | One console line per slow frame, at most every 10 seconds |
-| `freeze_seconds` | `3` | Write a freeze file when no frame ends for this long, `0` turns it off |
+| `freeze_seconds` | `3` | Write a freeze file when no frame ends for this long, `0` turns it off. At least 10 seconds while the server is empty and idles |
 | `report_on_round_end` | `false` | Write a report after every round |
 | `share_url` | `https://hotspot.enzoku.com` | Where `hotspot share` uploads to. Empty turns sharing off |
 | `update_check` | `true` | Say in the console when a newer Hotspot is out |

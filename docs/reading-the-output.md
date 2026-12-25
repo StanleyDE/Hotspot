@@ -93,9 +93,8 @@ Coroutines by plugin:
 
 ```
 > hotspot network 15
-Recording outgoing traffic for 15 s. Run 'hotspot network' afterwards.
+Recording outgoing traffic for 15 s. The result shows up here when it's done.
 
-> hotspot network
 Outgoing traffic over 15 s, 17.7 KB/s in total:
      KB/s   sent/s  message (sent/s counts every player a message went to)
     17.14     1194 FpcPositionMessage

@@ -23,10 +23,12 @@ namespace Hotspot
         public static DateTime Started => _started.ToLocalTime();
 
         private static long _stopAt;
+        private static Action<string, bool> _reply;
 
-        public static void Start(double seconds)
+        public static void Start(double seconds, Action<string, bool> reply = null)
         {
             Stop();
+            _reply = reply;
             _stopAt = Stopwatch.GetTimestamp() + (long)(seconds * Stopwatch.Frequency);
             Seen.Clear();
             _started = DateTime.UtcNow;
@@ -38,8 +40,12 @@ namespace Hotspot
         // a hundred times: 30 seconds on an empty server took 50 minutes.
         public static void StopIfDue(long now)
         {
-            if (Running && now >= _stopAt)
-                Stop();
+            if (!Running || now < _stopAt)
+                return;
+
+            Stop();
+            // Whoever asked gets the whole table, so an admin's capture doesn't fill the console too.
+            Outbox.Post(HasData ? Summary(20) : "Nothing was sent while recording.", reply: _reply, log: _reply == null);
         }
 
         public static void Stop()

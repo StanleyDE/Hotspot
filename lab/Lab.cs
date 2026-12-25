@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommandSystem;
@@ -33,7 +34,7 @@ namespace HotspotLab
         public override string Name => "HotspotLab";
         public override string Description => "Hotspot test plugin";
         public override string Author => "StanleyDE";
-        public override Version Version => new Version(1, 5, 0);
+        public override Version Version => new Version(1, 6, 0);
         public override Version RequiredApiVersion => new Version(2, 0, 0);
 
         private Harmony _nested;
@@ -247,12 +248,25 @@ namespace HotspotLab
         }
     }
 
+    internal sealed class FakeAdmin : CommandSender
+    {
+        public override string SenderId => "lab@fake";
+        public override string Nickname => "Lab admin";
+        public override ulong Permissions => ulong.MaxValue;
+        public override byte KickPower => byte.MaxValue;
+        public override bool FullPermissions => true;
+        public override bool Available() => true;
+        public override void Print(string text) => RaReply(text, true, true, string.Empty);
+        public override void RaReply(string text, bool success, bool logToConsole, string overrideDisplay) =>
+            ServerConsole.AddLog($"[to admin, {(success ? "ok" : "failed")}, thread {Thread.CurrentThread.ManagedThreadId}] {text}");
+    }
+
     [CommandHandler(typeof(GameConsoleCommandHandler))]
     public sealed class LabCommand : ICommand
     {
         public string Command => "hlab";
         public string[] Aliases => Array.Empty<string>();
-        public string Description => "hlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | nested | freeze s | throwco | leak [n] | delayed | cancelwith | thread | patchspike | updatespike | truth | clear";
+        public string Description => "hlab start [coroutineMs updateMs patchMs allocKb] | stop | bench [n k] | idle [m] | cpu [s] | dummies [n] | slowevent | nested | freeze s | throwco | leak [n] | delayed | cancelwith | thread | patchspike | updatespike | truth | admin <command> | clear";
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
@@ -266,6 +280,12 @@ namespace HotspotLab
                 case "stop":
                     LabPlugin.Instance.Stop();
                     response = "lab stopped";
+                    return true;
+                case "admin":
+                    // Types a command the way an admin does in Remote Admin and shows what comes back to them.
+                    AccessTools.Method(typeof(RemoteAdmin.CommandProcessor), "ProcessQuery")
+                        .Invoke(null, new object[] { string.Join(" ", arguments.Skip(1)), new FakeAdmin() });
+                    response = "sent as an admin";
                     return true;
                 case "throw":
                     response = "the CommandExecuted handler throws after this";

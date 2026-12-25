@@ -43,6 +43,7 @@ namespace Hotspot.Tests
             Run("MEC's coroutine lists are found", CoroutineListsFound);
             Run("Watchdog writes a freeze file with what was running", WatchdogFreeze);
             Run("Watchdog stays quiet while paused", WatchdogPaused);
+            Run("Watchdog reports a hang on an idling server", WatchdogIdle);
             Run("top reads mode, count and plugin in any order", TopArguments);
             Run("top sorts by ms/s, max, alloc and calls", TopSortModes);
             Run("Spikes suggest deep timing once when most of a frame went unseen", DeepTipOnSpikes);
@@ -410,9 +411,7 @@ namespace Hotspot.Tests
             DirectoryInfo folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "hotspot-report-" + Guid.NewGuid().ToString("N")));
             try
             {
-                while (Report.TryTakeMessage(out _))
-                {
-                }
+                Outbox.Deliver((_, __) => { });
 
                 Report.Snapshot snapshot = new Report.Snapshot
                 {
@@ -464,18 +463,21 @@ namespace Hotspot.Tests
                     },
                 };
 
-                Report.WriteInBackground(folder, snapshot);
+                string replied = null;
+                Report.WriteInBackground(folder, snapshot, reply: (text, ok) => replied = ok + " " + text);
 
                 string message = null;
                 DateTime deadline = DateTime.UtcNow.AddSeconds(5);
                 while (DateTime.UtcNow < deadline)
                 {
-                    if (Report.TryTakeMessage(out message))
+                    Outbox.Deliver((text, ok) => message = text);
+                    if (message != null)
                         break;
                     Thread.Sleep(10);
                 }
 
                 Check(message != null, "background report queued a completion message");
+                Check(replied == "True " + message, "whoever asked gets the same line: " + replied);
                 Check(message.StartsWith("Report written to ", StringComparison.Ordinal), "message format: " + message);
                 string path = message.Substring("Report written to ".Length);
                 Check(File.Exists(path), "report file exists: " + path);
@@ -632,7 +634,9 @@ namespace Hotspot.Tests
             List<string> alerts = new List<string>();
             Func<bool> paused = Watchdog.Paused;
             Action<string> alert = Watchdog.Alert;
+            Func<bool> idle = Watchdog.Idle;
             Watchdog.Paused = () => false;
+            Watchdog.Idle = () => false;
             Watchdog.Alert = m => { lock (alerts) alerts.Add(m); };
             Profiler.MainThreadId = Thread.CurrentThread.ManagedThreadId;
             CallStack.Clear();
@@ -652,6 +656,7 @@ namespace Hotspot.Tests
                 Watchdog.Stop();
                 Watchdog.Paused = paused;
                 Watchdog.Alert = alert;
+                Watchdog.Idle = idle;
                 Profiler.Touched.Clear();
             }
 
@@ -701,7 +706,69 @@ namespace Hotspot.Tests
                 Watchdog.Alert = alert;
             }
 
-            Check(!folder.Exists, "no freeze file while idle or restarting");
+            Check(!folder.Exists, "no freeze file while restarting");
+        }
+
+        private static void WatchdogIdle()
+        {
+            DirectoryInfo folder = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "hotspot-freeze-" + Guid.NewGuid().ToString("N")));
+            Func<bool> paused = Watchdog.Paused;
+            Func<bool> idle = Watchdog.Idle;
+            Action<string> alert = Watchdog.Alert;
+            double idleSeconds = Watchdog.IdleSeconds;
+            int alerts = 0;
+            bool idling = true;
+            Watchdog.Paused = () => false;
+            Watchdog.Idle = () => Volatile.Read(ref idling);
+            Watchdog.Alert = _ => Interlocked.Increment(ref alerts);
+            Watchdog.IdleSeconds = 1.5;
+            while (Watchdog.TryTakeMessage(out _))
+            {
+            }
+
+            void Beat() => Watchdog.Beat(Stopwatch.GetTimestamp());
+            try
+            {
+                Watchdog.Start(0.6, folder);
+                for (int i = 0; i < 3; i++)
+                {
+                    Thread.Sleep(900);
+                    Beat();
+                }
+
+                Check(Volatile.Read(ref alerts) == 0, "slow idle frames aren't a hang");
+
+                // Woken 900 ms after the last idle frame, longer than the normal limit.
+                Thread.Sleep(900);
+                Volatile.Write(ref idling, false);
+                Thread.Sleep(350);
+                Beat();
+                Thread.Sleep(300);
+                Beat();
+                Check(Volatile.Read(ref alerts) == 0, "leaving idle mode isn't a hang");
+
+                Volatile.Write(ref idling, true);
+                Thread.Sleep(300);
+                Beat();
+                Thread.Sleep(3200);
+                Check(Volatile.Read(ref alerts) == 1, "a hang while idle is reported once, got " + alerts);
+
+                // A player who joins after it ends idle mode in the same moment.
+                Volatile.Write(ref idling, false);
+                Beat();
+                Thread.Sleep(400);
+                Check(Watchdog.TryTakeMessage(out string message) && message.Contains("stuck for 3."), "says when it runs again: " + message);
+            }
+            finally
+            {
+                Watchdog.Stop();
+                Watchdog.Paused = paused;
+                Watchdog.Idle = idle;
+                Watchdog.Alert = alert;
+                Watchdog.IdleSeconds = idleSeconds;
+                if (folder.Exists)
+                    folder.Delete(true);
+            }
         }
 
         private static void TopArguments()
@@ -907,6 +974,15 @@ namespace Hotspot.Tests
             Check(NetworkCapture.Running, "still recording after 29 s");
             NetworkCapture.StopIfDue(after + 30 * second);
             Check(!NetworkCapture.Running, "over after 30 s");
+            List<string> console = new List<string>();
+            List<string> admin = new List<string>();
+            Outbox.Deliver((text, ok) => console.Add(text));
+            Check(console.Count == 1 && console[0] == "Nothing was sent while recording.", "a console capture ends in the console");
+
+            NetworkCapture.Start(5, (text, ok) => admin.Add(text));
+            NetworkCapture.StopIfDue(Stopwatch.GetTimestamp() + 6 * second);
+            Outbox.Deliver((text, ok) => console.Add(text));
+            Check(console.Count == 1 && admin.Count == 1, "an admin's capture goes to the admin only");
 
             NetworkCapture.Start(5);
             before = Stopwatch.GetTimestamp();
@@ -914,7 +990,8 @@ namespace Hotspot.Tests
             NetworkCapture.StopIfDue(before + 10 * second);
             Check(NetworkCapture.Running, "a new recording isn't cut short by the old one");
             NetworkCapture.Stop();
-            Check(!NetworkCapture.Running, "stopped by hand");
+            Outbox.Deliver((text, ok) => console.Add(text));
+            Check(!NetworkCapture.Running && console.Count == 1, "stopped by hand, without a result");
         }
 
         private static void DeepArguments()

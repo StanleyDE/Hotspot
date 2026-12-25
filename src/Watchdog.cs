@@ -26,9 +26,14 @@ namespace Hotspot
 
         private static readonly ConcurrentQueue<string> Messages = new ConcurrentQueue<string>();
 
-        // Idle mode ticks once a second or slower, and a round restart loads a scene.
-        // Neither is a hang. Tests replace this, they can't touch the game's types.
-        internal static Func<bool> Paused = () => IdleMode.IdleModeActive || Volatile.Read(ref Frames.Restarting);
+        // A round restart loads a scene, which isn't a hang. Tests replace both of these, they
+        // can't touch the game's types.
+        internal static Func<bool> Paused = () => Volatile.Read(ref Frames.Restarting);
+        internal static Func<bool> Idle = () => IdleMode.IdleModeActive;
+
+        // An idling server makes one frame a second, so the usual few seconds would be too tight.
+        // Hangs on an empty server matter as well, nobody is there to notice them.
+        internal static double IdleSeconds = 10;
 
         private static Thread _thread;
         private static volatile bool _running;
@@ -76,6 +81,7 @@ namespace Hotspot
         private static void Watch(double seconds, DirectoryInfo folder)
         {
             long stuckSince = 0;
+            bool wasIdle = false;
             Thread self = Thread.CurrentThread;
 
             // A new thread takes the system culture; the game's own threads write 3.1, not 3,1.
@@ -96,6 +102,20 @@ namespace Hotspot
                     continue;
                 }
 
+                // Only a running main thread changes this. The last idle frame can be a second old
+                // and mustn't count against the shorter limit.
+                bool idle = Idle();
+                if (idle != wasIdle)
+                {
+                    wasIdle = idle;
+                    if (stuckSince == 0)
+                    {
+                        Volatile.Write(ref _lastFrame, now);
+                        Interlocked.Exchange(ref _longestGap, 0);
+                        continue;
+                    }
+                }
+
                 if (stuckSince != 0)
                 {
                     if (last != stuckSince)
@@ -108,7 +128,7 @@ namespace Hotspot
                     continue;
                 }
 
-                if ((now - last) / (double)Stopwatch.Frequency < seconds)
+                if ((now - last) / (double)Stopwatch.Frequency < (idle ? Math.Max(seconds, IdleSeconds) : seconds))
                     continue;
 
                 stuckSince = last;
