@@ -284,28 +284,21 @@ namespace Hotspot
             if (Trace.Frame(frameStart, now - frameStart) && HotspotPlugin.Instance != null)
                 Trace.WriteInBackground(HotspotPlugin.Instance.ReportFolder);
 
-            while (Trace.TryTakeMessage(out string traceMessage))
-                LogBackground(traceMessage);
-
-            while (Report.TryTakeMessage(out string reportMessage))
-                LogBackground(reportMessage);
-
-            while (Share.TryTakeMessage(out string shareMessage))
-                LogBackground(shareMessage);
+            Outbox.Deliver(Log);
 
             while (Watchdog.TryTakeMessage(out string freezeMessage))
-                LogBackground(freezeMessage);
+                Logger.Info(freezeMessage);
 
             while (HotspotPlugin.Instance != null && HotspotPlugin.Instance.TryTakeUpdate(out string updateMessage))
                 Logger.Warn(updateMessage);
         }
 
-        private static void LogBackground(string message)
+        private static void Log(string message, bool ok)
         {
-            if (message.StartsWith("[error] ", StringComparison.Ordinal))
-                Logger.Error(message.Substring(8));
-            else
+            if (ok)
                 Logger.Info(message);
+            else
+                Logger.Error(message);
         }
 
         private void Record(double ms, bool gcRan, long allocated)

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -77,14 +76,10 @@ namespace Hotspot
             public List<KeyValuePair<string, List<string>>> Patches = new List<KeyValuePair<string, List<string>>>();
         }
 
-        private static readonly ConcurrentQueue<string> Finished = new ConcurrentQueue<string>();
-
         private const string PausedNote = "Paused: the server is empty and in idle mode.";
 
         // Idle mode lowers Unity's target to 1, but the frames in a report are from before that.
         private static int TargetRate => Profiler.Paused ? ServerStatic.ServerTickrate : Application.targetFrameRate;
-
-        public static bool TryTakeMessage(out string message) => Finished.TryDequeue(out message);
 
         public static string Status()
         {
@@ -275,23 +270,23 @@ namespace Hotspot
             return "finalizer";
         }
 
-        public static void WriteInBackground(DirectoryInfo folder, string label = "Report")
+        public static void WriteInBackground(DirectoryInfo folder, string label = "Report", Action<string, bool> reply = null)
         {
-            WriteInBackground(folder, Capture(), label);
+            WriteInBackground(folder, Capture(), label, reply);
         }
 
-        internal static void WriteInBackground(DirectoryInfo folder, Snapshot snapshot, string label = "Report")
+        internal static void WriteInBackground(DirectoryInfo folder, Snapshot snapshot, string label = "Report", Action<string, bool> reply = null)
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
                     string path = Write(folder, snapshot, Threads.Sample(40));
-                    Finished.Enqueue($"{label} written to {path}");
+                    Outbox.Post($"{label} written to {path}", reply: reply);
                 }
                 catch (Exception e)
                 {
-                    Finished.Enqueue($"[error] Couldn't write the {label.ToLowerInvariant()}: {e.Message}");
+                    Outbox.Post($"Couldn't write the {label.ToLowerInvariant()}: {e.Message}", false, reply);
                 }
             });
         }

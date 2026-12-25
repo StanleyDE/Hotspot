@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -30,15 +29,15 @@ namespace Hotspot
         private static readonly List<(long Start, long Ticks)> FramesSeen = new List<(long, long)>();
         private static long _stopAt;
 
-        // Messages from the writer thread, logged by the frame clock on the main thread.
-        private static readonly ConcurrentQueue<string> Finished = new ConcurrentQueue<string>();
+        private static Action<string, bool> _reply;
 
         public static bool Recording { get; private set; }
 
         public static bool Full => _count >= Capacity;
 
-        public static void Start(double seconds)
+        public static void Start(double seconds, Action<string, bool> reply = null)
         {
+            _reply = reply;
             _entries = _entries ?? new Entry[Capacity];
             _count = 0;
             FramesSeen.Clear();
@@ -76,7 +75,9 @@ namespace Hotspot
             Entry[] entries = _entries;
             int count = _count;
             List<(long, long)> frames = new List<(long, long)>(FramesSeen);
+            Action<string, bool> reply = _reply;
             _entries = null;
+            _reply = null;
             _count = 0;
             FramesSeen.Clear();
 
@@ -85,16 +86,14 @@ namespace Hotspot
                 try
                 {
                     string path = Write(folder, entries, count, frames);
-                    Finished.Enqueue("Trace written to " + path + ". Open it in ui.perfetto.dev or speedscope.app.");
+                    Outbox.Post("Trace written to " + path + ". Open it in ui.perfetto.dev or speedscope.app.", reply: reply);
                 }
                 catch (Exception e)
                 {
-                    Finished.Enqueue("[error] Couldn't write the trace: " + e.Message);
+                    Outbox.Post("Couldn't write the trace: " + e.Message, false, reply);
                 }
             });
         }
-
-        public static bool TryTakeMessage(out string message) => Finished.TryDequeue(out message);
 
         internal static string Write(DirectoryInfo folder, Entry[] entries, int count, List<(long Start, long Ticks)> frames)
         {

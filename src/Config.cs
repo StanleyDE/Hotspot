@@ -22,7 +22,7 @@ namespace Hotspot
         [Description("Write a short line to the server console when a spike happens. At most one every 10 seconds.")]
         public bool LogSpikes { get; set; } = true;
 
-        [Description("If the main thread doesn't finish a frame for this many seconds, write what was running to a freeze file in the Hotspot config folder. 0 turns it off. Idle mode and round restarts don't count.")]
+        [Description("If the main thread doesn't finish a frame for this many seconds, write what was running to a freeze file in the Hotspot config folder. 0 turns it off. While the server is empty and idles it's at least 10 seconds. Round restarts don't count.")]
         public float FreezeSeconds { get; set; } = 3f;
 
         [Description("Write a full report to the Hotspot config folder at the end of every round.")]

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -8,13 +7,10 @@ using System.Threading;
 
 namespace Hotspot
 {
-    // Uploads a report snapshot to a Hotspot web viewer on demand and queues the link for the console.
+    // Uploads a report snapshot to a Hotspot web viewer on demand.
     internal static class Share
     {
         private static readonly HttpClient Http = CreateClient();
-        private static readonly ConcurrentQueue<string> Finished = new ConcurrentQueue<string>();
-
-        public static bool TryTakeMessage(out string message) => Finished.TryDequeue(out message);
 
         private static HttpClient CreateClient()
         {
@@ -40,12 +36,12 @@ namespace Hotspot
                 : trimmed + "/api/reports";
         }
 
-        public static void UploadInBackground(string baseUrl)
+        public static void UploadInBackground(string baseUrl, Action<string, bool> reply = null)
         {
             string endpoint = NormalizeEndpoint(baseUrl);
             if (endpoint == null)
             {
-                Finished.Enqueue("[error] Couldn't share report: share_url isn't a valid http/https URL.");
+                Outbox.Post("Couldn't share report: share_url isn't a valid http/https URL.", false, reply);
                 return;
             }
 
@@ -57,16 +53,16 @@ namespace Hotspot
                     List<string> threads = Threads.Sample(40);
                     string text = Report.Format(snapshot, threads);
                     (string url, string deleteUrl) = Upload(endpoint, text);
-                    Finished.Enqueue("Report shared: " + url);
+                    Outbox.Post("Report shared: " + url, reply: reply);
                     if (!string.IsNullOrEmpty(deleteUrl))
-                        Finished.Enqueue("To take it down again, open this link and press Delete report (keep it to yourself): " + deleteUrl);
+                        Outbox.Post("To take it down again, open this link and press Delete report (keep it to yourself): " + deleteUrl, reply: reply);
                 }
                 catch (Exception e)
                 {
                     string detail = e.InnerException != null && !string.IsNullOrEmpty(e.InnerException.Message)
                         ? e.Message + " (" + e.InnerException.Message + ")"
                         : e.Message;
-                    Finished.Enqueue("[error] Couldn't share report: " + detail);
+                    Outbox.Post("Couldn't share report: " + detail, false, reply);
                 }
             });
         }
